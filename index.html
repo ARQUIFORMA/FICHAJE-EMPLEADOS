@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Fichaje</title>
+  <meta name="theme-color" content="#0f3d5e">
+  <meta name="description" content="Registro de jornada de la empresa">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Fichaje">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <style>
+    :root {
+      --bg: #f4f6f8; --card: #ffffff; --ink: #14212b; --muted: #5b6b78; --line: #dde3e8;
+      --brand: #0f3d5e; --brand-soft: #e8eef3; --ok: #1a7f4b; --ok-bg: #e6f4ec; --warn: #a15c00; --warn-bg: #fff3e0;
+      --bad: #b42318; --bad-bg: #fdecea;
+      --oficina: #1d5fa7; --obra: #c2410c; --teletrabajo: #15803d;
+      --radius: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--ink); -webkit-tap-highlight-color: transparent; }
+    body { min-height: 100vh; min-height: 100dvh; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+    header {
+      background: var(--brand); color: #fff; padding: calc(14px + env(safe-area-inset-top)) 20px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+    header .sub { font-size: 13px; opacity: .8; }
+    main { padding: 16px; max-width: 600px; margin: 0 auto; }
+    h2 { margin: 0 0 6px; font-size: 18px; }
+    h3 { margin: 0 0 4px; font-size: 15px; }
+    p.ayuda { margin: 0 0 10px; color: var(--muted); font-size: 14px; line-height: 1.4; }
+    .card { background: var(--card); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; border: 1px solid var(--line); }
+    .hidden { display: none !important; }
+    label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 6px; }
+    input, select, textarea {
+      width: 100%; min-width: 0; font: inherit; font-size: 16px; padding: 12px 13px; border-radius: 12px;
+      border: 1px solid var(--line); background: #fff; color: var(--ink);
+    }
+    input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; min-height: 48px; }
+    textarea { min-height: 80px; resize: vertical; }
+    input:focus, select:focus, textarea:focus { outline: 2px solid var(--oficina); outline-offset: 0; border-color: transparent; }
+    button { font: inherit; cursor: pointer; border: 0; }
+    .btn { width: 100%; padding: 14px; border-radius: 12px; font-size: 16px; font-weight: 600; background: var(--brand); color: #fff; }
+    .btn.sec { background: var(--brand-soft); color: var(--brand); }
+    .btn.peligro { background: var(--bad-bg); color: var(--bad); }
+    .btn.peq { width: auto; padding: 9px 14px; font-size: 14px; white-space: nowrap; }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .fila2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; }
+    .fila2 > div { min-width: 0; }
+    .acciones { display: flex; gap: 10px; margin-top: 16px; }
+    .acciones > * { flex: 1; }
+
+    .perfil { display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; }
+    .perfil.Oficina { background: var(--oficina); } .perfil.Obra { background: var(--obra); } .perfil.Teletrabajo { background: var(--teletrabajo); } .perfil.Ordenador { background: #5b4bb7; }
+    .perfil.baja { background: #9aa6b0; }
+
+    .reloj { text-align: center; font-size: 44px; font-weight: 700; letter-spacing: 1px; font-variant-numeric: tabular-nums; margin: 6px 0 2px; }
+    .fecha { text-align: center; color: var(--muted); font-size: 14px; margin-bottom: 8px; text-transform: capitalize; }
+    .estado { text-align: center; font-size: 15px; margin-bottom: 18px; }
+    .fichar {
+      display: block; width: 220px; height: 220px; margin: 8px auto 18px; border-radius: 50%;
+      font-size: 22px; font-weight: 700; color: #fff; line-height: 1.2; box-shadow: 0 10px 30px rgba(15,61,94,.25); transition: transform .08s;
+    }
+    .fichar:active:not(:disabled) { transform: scale(.97); }
+    .fichar.entrada { background: var(--ok); } .fichar.salida { background: var(--bad); }
+    .fichar:disabled { background: #9aa6b0; box-shadow: none; }
+    .fichar small { display: block; font-size: 13px; font-weight: 500; opacity: .9; margin-top: 6px; }
+    .aviso { border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.4; margin-bottom: 12px; }
+    .aviso.ok { background: var(--ok-bg); color: var(--ok); }
+    .aviso.warn { background: var(--warn-bg); color: var(--warn); }
+    .aviso.bad { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+    .aviso.info { background: var(--brand-soft); color: var(--brand); }
+    .gps { text-align: center; font-size: 13px; color: var(--muted); }
+
+    .lista { list-style: none; margin: 0; padding: 0; }
+    .lista li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+    .lista li:last-child { border-bottom: 0; }
+    .lista li.click { cursor: pointer; }
+    .t { font-weight: 600; } .m { color: var(--muted); font-size: 13px; }
+    .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #eef2f6; color: var(--muted); white-space: nowrap; }
+    a { color: var(--oficina); }
+
+    /* Admin */
+    .segmentos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .segmentos button { flex: 1 1 auto; padding: 9px 15px; border-radius: 999px; background: #fff; border: 1px solid var(--line); color: var(--ink); font-size: 14px; font-weight: 600; }
+    .segmentos button.activo { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+    .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; text-align: center; }
+    .kpi b { display: block; font-size: 22px; } .kpi span { font-size: 11px; color: var(--muted); }
+    .fila-admin { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .fila-admin:last-child { border-bottom: 0; }
+    .fila-admin .cab { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+    .det { font-size: 13px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
+    .inc { color: var(--bad); font-weight: 600; }
+    .candado { text-align: center; }
+    .candado svg { width: 44px; height: 44px; color: var(--brand); }
+    .pin-grande { font-size: 40px; font-weight: 700; letter-spacing: 8px; text-align: center; font-variant-numeric: tabular-nums; margin: 10px 0; }
+    .interruptor { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .interruptor input { width: 50px; height: 28px; accent-color: var(--brand); }
+    .sede, .empresa { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-top: 12px; }
+    body.en-coches { padding-bottom: 0; overflow: hidden; }
+    body.en-coches nav { display: none; }
+    #coches-frame { position: fixed; left: 0; right: 0; bottom: 0; width: 100%; border: 0; background: var(--bg); }
+    .volver { background: rgba(255,255,255,.15); color: #fff; border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+    .instalar { display: flex; gap: 12px; align-items: flex-start; border: 2px solid var(--oficina); }
+    .instalar img { width: 52px; height: 52px; border-radius: 12px; flex-shrink: 0; }
+    .instalar ol { margin: 6px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.45; }
+    .instalar .bt { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .marca { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .marca img { height: 36px; max-width: 110px; object-fit: contain; background: #fff; border-radius: 8px; padding: 3px 6px; }
+    .logo-prev { display: flex; align-items: center; justify-content: center; min-height: 90px; border: 1px dashed var(--line); border-radius: 12px; margin: 8px 0 12px; color: var(--muted); font-size: 14px; }
+    .logo-prev img { max-height: 80px; max-width: 90%; object-fit: contain; }
+    /* Calendario */
+    .cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .cal-nav h2 { margin: 0; text-transform: capitalize; }
+    .cal-nav button { width: 42px; height: 42px; border-radius: 50%; background: var(--brand-soft); color: var(--brand); font-size: 20px; font-weight: 700; }
+    .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+    .cal .dow { text-align: center; font-size: 12px; color: var(--muted); font-weight: 600; padding: 4px 0; }
+    .cal .dia { min-height: 62px; border-radius: 10px; border: 1px solid var(--line); background: #fff; padding: 4px; text-align: left; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+    .cal .dia.vacio { border: 0; background: transparent; }
+    .cal .dia.finde { background: #f1f3f5; }
+    .cal .dia.hoy { outline: 2px solid var(--oficina); }
+    .cal .dia.festivo { background: #fdecea; border-color: #f5c2bd; }
+    .cal .num { font-size: 13px; font-weight: 700; }
+    .cal .et { font-size: 10px; line-height: 1.2; padding: 1px 4px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; }
+    .t-FESTIVO { background: #b42318; } .t-VACACIONES { background: #15803d; } .t-BAJA { background: #7c3aed; }
+    .t-ASUNTOS_PROPIOS { background: #c2410c; } .t-PERMISO { background: #1d5fa7; }
+    .leyenda { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .leyenda span { font-size: 12px; color: #fff; padding: 3px 9px; border-radius: 999px; }
+    .tipos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+    .tipos button { padding: 12px 8px; border-radius: 12px; border: 2px solid var(--line); background: #fff; font-weight: 600; font-size: 14px; }
+    .tipos button.sel { border-color: var(--brand); background: var(--brand-soft); }
+    .checks { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; }
+    .checks label { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 15px; }
+    .checks label:last-child { border-bottom: 0; }
+    .checks input { width: 22px; height: 22px; accent-color: var(--brand); }
+
+    .dest { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 10px; }
+    .dest.pausado { opacity: .6; background: #fafbfc; }
+    .dest .cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .dest .tipos { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; font-size: 13px; }
+    .dest .tipos label { display: flex; align-items: center; gap: 5px; margin: 0; font-weight: 500; color: var(--ink); }
+    .dest .tipos input { width: 18px; height: 18px; }
+    .bloqueo { position: fixed; inset: 0; z-index: 60; background: var(--bg, #f3f5f8); display: flex; align-items: center; padding: 20px; overflow: auto; }
+    .badge { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 12px; margin-left: 4px; }
+    .saldo { text-align: center; padding: 6px 0 2px; }
+    .saldo b { display: block; font-size: 54px; line-height: 1; color: var(--ok); font-variant-numeric: tabular-nums; }
+    .saldo span { color: var(--muted); font-size: 14px; }
+    .dia-f { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 10px; }
+    .dia-f.vacio { background: #fafbfc; }
+    .dia-f .cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .dia-f .fj { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; border-top: 1px dashed var(--line); font-size: 15px; }
+    .dia-f .fj:first-of-type { border-top: 0; }
+    .dia-f .fj.anulado { color: #9aa6b0; text-decoration: line-through; }
+    .dia-f .fj .bts { display: flex; gap: 6px; }
+    .dia-f .fj .bts button { padding: 6px 10px; border-radius: 8px; background: var(--brand-soft); color: var(--brand); font-size: 13px; font-weight: 600; }
+    .dia-f .fj .bts button.x { background: var(--bad-bg); color: var(--bad); }
+    .mini { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .mini button { padding: 7px 12px; border-radius: 999px; background: #fff; border: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+    .tabla { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .tabla th, .tabla td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+    .tabla th:first-child, .tabla td:first-child { text-align: left; }
+    .tabla th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .est-PENDIENTE { background: var(--warn-bg); color: var(--warn); } .est-APROBADA { background: var(--ok-bg); color: var(--ok); }
+    .est-DENEGADA { background: var(--bad-bg); color: var(--bad); } .est-CANCELADA { background: #eef2f6; color: var(--muted); }
+    .barra { position: fixed; top: 0; left: 0; height: 3px; width: 100%; z-index: 50; background: linear-gradient(90deg, transparent, var(--oficina), transparent);
+      background-size: 50% 100%; background-repeat: no-repeat; animation: barra 1s linear infinite; }
+    @keyframes barra { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+    .pestanas { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 6px; background: #e6ebf0; padding: 4px; border-radius: 12px; margin-bottom: 14px; }
+    .pestanas button { padding: 10px 4px; border-radius: 9px; background: transparent; font-weight: 600; font-size: 14px; color: var(--muted); line-height: 1.2; }
+    .item-c { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) 44px; gap: 8px; margin-top: 8px; align-items: center; }
+    .item-c button { height: 44px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); font-size: 18px; }
+    .pestanas button.activo { background: #fff; color: var(--brand); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .medidor { height: 8px; border-radius: 99px; background: #e6ebf0; overflow: hidden; margin-top: 4px; }
+    .medidor i { display: block; height: 100%; background: var(--ok); }
+    .medidor i.alto { background: var(--warn); } .medidor i.lleno { background: var(--bad); }
+    nav { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); display: flex; padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+    nav button { flex: 1; background: none; padding: 10px 0 12px; font-size: 12px; color: var(--muted); }
+    nav button.activo { color: var(--brand); font-weight: 700; }
+    nav svg { display: block; margin: 0 auto 3px; width: 24px; height: 24px; }
+
+    .toast { position: fixed; left: 16px; right: 16px; bottom: calc(88px + env(safe-area-inset-bottom)); max-width: 568px; margin: 0 auto;
+      padding: 14px 16px; border-radius: 12px; font-size: 15px; background: var(--ink); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.2); z-index: 30; }
+    .cargando { position: fixed; inset: 0; background: rgba(244,246,248,.75); display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; z-index: 40; }
+    .cargando p { margin: 0; color: var(--muted); font-size: 14px; }
+    .spinner { width: 42px; height: 42px; border: 4px solid #cfd8df; border-top-color: var(--brand); border-radius: 50%; animation: g .8s linear infinite; }
+    @keyframes g { to { transform: rotate(360deg); } }
+    .modal { position: fixed; inset: 0; background: rgba(20,33,43,.45); display: flex; align-items: flex-end; justify-content: center; z-index: 20; }
+    .modal .hoja { background: #fff; width: 100%; max-width: 600px; max-height: 92vh; overflow-y: auto; border-radius: 20px 20px 0 0;
+      padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); }
+    @media (min-width: 640px) { .modal { align-items: center; } .modal .hoja { border-radius: 20px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="marca">
+      <img id="h-logo" class="hidden" alt="Logo">
+      <div style="min-width:0">
+        <h1 id="h-titulo">Fichaje</h1>
+        <div class="sub" id="h-sub">Registro de jornada</div>
+      </div>
+    </div>
+    <span id="h-perfil" class="perfil hidden"></span>
+    <button id="h-volver" class="volver hidden">← Fichaje</button>
+  </header>
+
+  <main>
+    <div id="aviso-instalar"></div>
+    <!-- LOGIN -->
+    <section id="v-login" class="hidden">
+      <div class="card">
+        <h2>Accede con tu PIN</h2>
+        <p class="ayuda">Usa tu email de empresa y tu PIN de 6 cifras. Es el mismo para fichar y para los coches.</p>
+        <form id="f-login" autocomplete="on">
+          <label for="i-email">Email</label>
+          <input id="i-email" type="email" inputmode="email" autocomplete="username" required>
+          <label for="i-pin">PIN</label>
+          <input id="i-pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="current-password" required>
+          <div style="height:16px"></div>
+          <button class="btn" type="submit">Entrar</button>
+        </form>
+      </div>
+      <p class="gps">Al fichar se registra la hora. En los perfiles Oficina y Obra también tu ubicación en ese momento (nunca en segundo plano).</p>
+    </section>
+
+    <!-- FICHAR -->
+    <section id="v-fichar" class="hidden">
+      <div class="card">
+        <div class="reloj" id="reloj">--:--:--</div>
+        <div class="fecha" id="fecha"></div>
+        <div class="estado" id="estado"></div>
+        <div id="aviso-jornada"></div>
+        <div id="aviso-confirmar"></div>
+        <div id="aviso-geo"></div>
+        <button id="b-principal" class="fichar entrada" disabled>Fichar<br>Entrada<small id="b-principal-sub"></small></button>
+        <button id="b-pausa" class="btn sec hidden"></button>
+        <p class="gps" id="gps-info"></p>
+      </div>
+      <div class="card" id="c-ultimo"></div>
+    </section>
+
+    <!-- HISTORIAL -->
+    <section id="v-historial" class="hidden">
+      <div class="card">
+        <h2>Mi registro mensual</h2>
+        <p class="ayuda">Descarga en Excel tus horas de cualquier mes.</p>
+        <div class="fila2" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)">
+          <div><select id="h-mes" aria-label="Mes"></select></div>
+          <div><button class="btn" id="h-descargar">Descargar PDF</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Mis últimos fichajes</h2>
+        <ul class="lista" id="l-historial"></ul>
+      </div>
+    </section>
+
+    <!-- VACACIONES (empleado) -->
+    <section id="v-vacaciones" class="hidden">
+      <div class="pestanas" id="sol-tabs"><button data-t="sol-vac" class="activo">Vacaciones</button><button data-t="sol-he">Horas extra</button><button data-t="sol-cor">Corregir fichaje</button><button data-t="sol-inc">Incidencias</button></div>
+      <div id="sol-inc" class="hidden">
+        <div class="card">
+          <h2>Comunicar una incidencia</h2>
+          <p class="ayuda">¿Falla el ordenador, el móvil, la app, algo de la oficina o de un vehículo? Cuéntalo aquí y te avisaremos por email cuando esté en marcha o resuelto.</p>
+          <label for="in-cat">Tipo</label>
+          <select id="in-cat">
+            <option value="INFORMATICA">Ordenador / informática</option><option value="MOVIL">Móvil o app</option>
+            <option value="OFICINA">Oficina e instalaciones</option><option value="VEHICULO">Vehículos</option>
+            <option value="MATERIAL">Material / herramientas</option><option value="OTRO">Otro</option>
+          </select>
+          <label for="in-asunto">Título</label>
+          <input id="in-asunto" maxlength="120" placeholder="Ej.: no imprime la impresora de la planta 1">
+          <label for="in-desc">Qué pasa</label>
+          <textarea id="in-desc" maxlength="1500" placeholder="Cuéntalo con detalle: desde cuándo, qué mensaje sale…"></textarea>
+          <div class="interruptor" style="margin-top:12px"><div><h3>Es urgente</h3><div class="m">No puedo trabajar por esto</div></div><input type="checkbox" id="in-urg"></div>
+          <input type="file" id="in-foto" accept="image/*" class="hidden">
+          <div class="mini"><button id="in-foto-btn">📷 Añadir foto (opcional)</button><span class="m" id="in-foto-txt" style="align-self:center"></span></div>
+          <div style="height:14px"></div>
+          <button class="btn" id="in-enviar">Enviar incidencia</button>
+        </div>
+        <div class="card">
+          <h2>Mis incidencias</h2>
+          <ul class="lista" id="in-lista"></ul>
+        </div>
+      </div>
+      <div id="sol-cor" class="hidden">
+        <div class="card">
+          <h2>Corregir un fichaje</h2>
+          <p class="ayuda">¿Se te olvidó fichar o cerrar la jornada? Indica qué falta. Administración lo revisa y, si lo acepta, se añade a tu registro. Te llegará un email.</p>
+          <label for="co-fecha">Día</label><input id="co-fecha" type="date">
+          <label>Qué falta</label>
+          <div id="co-items"></div>
+          <button class="btn sec peq" id="co-mas" style="margin-top:8px">+ Otro fichaje</button>
+          <label for="co-motivo">Qué pasó</label>
+          <input id="co-motivo" maxlength="300" placeholder="Ej.: salí a las 17:30 y se me olvidó fichar">
+          <div style="height:14px"></div>
+          <button class="btn" id="co-enviar">Enviar corrección</button>
+        </div>
+        <div class="card">
+          <h2>Mis correcciones</h2>
+          <ul class="lista" id="co-lista"></ul>
+        </div>
+      </div>
+      <div id="sol-he" class="hidden">
+        <div class="card">
+          <h2>Horas extra · <span id="he-mes" style="text-transform:capitalize"></span></h2>
+          <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin:10px 0 0" id="he-kpis"></div>
+        </div>
+        <div class="card">
+          <h2>Pedir horas extra</h2>
+          <p class="ayuda">Pide permiso antes de hacerlas (o comunica las que ya hiciste, hasta 31 días atrás). Te llegará un email con la respuesta. Ficha la entrada y la salida como siempre.</p>
+          <label for="he-fecha">Día</label><input id="he-fecha" type="date">
+          <div class="fila2">
+            <div><label for="he-desde">Desde</label><input id="he-desde" type="time" value="17:30"></div>
+            <div><label for="he-hasta">Hasta</label><input id="he-hasta" type="time" value="19:30"></div>
+          </div>
+          <label for="he-comp">¿Cómo prefieres compensarlas?</label>
+          <select id="he-comp"><option value="PAGO">Cobrarlas</option><option value="DESCANSO">Con descanso (días u horas libres)</option></select>
+          <label for="he-motivo">Motivo</label>
+          <input id="he-motivo" maxlength="300" placeholder="Ej.: entrega del proyecto de Altea">
+          <div style="height:14px"></div>
+          <button class="btn" id="he-enviar">Enviar solicitud</button>
+        </div>
+        <div class="card">
+          <h2>Mis solicitudes de horas extra</h2>
+          <ul class="lista" id="he-lista"></ul>
+        </div>
+      </div>
+      <div id="sol-vac">
+      <div class="card">
+        <div class="saldo"><b id="vac-disp">–</b><span id="vac-disp-txt">días de vacaciones disponibles</span></div>
+        <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin:14px 0 0" id="vac-kpis"></div>
+        <div id="vac-periodos" class="det" style="margin-top:12px"></div>
+      </div>
+      <div class="card">
+        <h2>Pedir vacaciones</h2>
+        <p class="ayuda">Cuentan solo los días laborables (de lunes a viernes, sin festivos). Te llegará un email cuando se apruebe o se deniegue.</p>
+        <div class="fila2">
+          <div><label for="vac-desde">Desde</label><input id="vac-desde" type="date"></div>
+          <div><label for="vac-hasta">Hasta (incluido)</label><input id="vac-hasta" type="date"></div>
+        </div>
+        <label for="vac-com">Comentario (opcional)</label>
+        <input id="vac-com" maxlength="300" placeholder="Ej.: viaje familiar">
+        <div style="height:14px"></div>
+        <button class="btn" id="vac-enviar">Enviar solicitud</button>
+      </div>
+      <div class="card">
+        <h2>Mis solicitudes</h2>
+        <ul class="lista" id="vac-lista"></ul>
+      </div>
+      </div>
+    </section>
+
+    <!-- ADMIN -->
+    <section id="v-admin" class="hidden">
+      <!-- Bloqueo -->
+      <div id="adm-bloqueo" class="card candado">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        <h2>Panel de administrador</h2>
+        <p class="ayuda">Vuelve a introducir tu PIN. El panel se cierra solo tras 30 minutos sin uso.</p>
+        <form id="f-admin">
+          <input id="adm-pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" autocomplete="one-time-code" placeholder="PIN" style="text-align:center;font-size:22px;letter-spacing:6px" required>
+          <div style="height:14px"></div>
+          <button class="btn" type="submit">Abrir panel</button>
+        </form>
+      </div>
+
+      <div id="adm-contenido" class="hidden">
+        <div id="adm-filtro" class="hidden" style="margin-bottom:10px">
+          <select id="adm-empresa" aria-label="Empresa" style="font-weight:600"></select>
+        </div>
+        <div class="segmentos" id="adm-seg">
+          <button data-p="p-hoy" class="activo">Hoy<span id="adm-badge-al" class="badge hidden"></span></button>
+          <button data-p="p-calendario">Calendario</button>
+          <button data-p="p-personal">Personal<span id="adm-badge-pe" class="badge hidden"></span></button>
+          <button data-p="p-corregir">Fichajes<span id="adm-badge-co" class="badge hidden"></span></button>
+          <button data-p="p-vacaciones">Vacaciones<span id="adm-badge" class="badge hidden"></span></button>
+          <button data-p="p-extra">Horas extra<span id="adm-badge-he" class="badge hidden"></span></button>
+          <button data-p="p-incidencias">Incidencias<span id="adm-badge-in" class="badge hidden"></span></button>
+          <button data-p="p-informes">Informes</button>
+          <button data-p="p-nominas">Nóminas</button>
+          <button data-p="p-ajustes">Ajustes</button>
+          <button id="adm-cerrar" style="color:var(--bad);flex:0 1 auto">Cerrar panel</button>
+        </div>
+
+        <!-- HOY -->
+        <div id="p-hoy" class="panel">
+          <div class="card hidden" id="al-card">
+            <div class="cab" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">Alertas de fichaje</h2>
+              <button class="btn sec peq" id="al-todas">Marcar todas revisadas</button></div>
+            <ul class="lista" id="al-lista"></ul>
+          </div>
+          <div class="card">
+            <div class="fila2">
+              <div><input id="a-fecha" type="date" aria-label="Día"></div>
+              <div><button class="btn" id="a-ver">Ver día</button></div>
+            </div>
+          </div>
+          <div id="a-festivo"></div>
+          <div class="kpis" id="a-kpis"></div>
+          <div class="card"><div id="a-filas"></div></div>
+        </div>
+
+        <!-- CALENDARIO -->
+        <div id="p-calendario" class="panel hidden">
+          <div class="card">
+            <div class="cal-nav">
+              <button id="cal-ant" aria-label="Mes anterior">‹</button>
+              <h2 id="cal-titulo"></h2>
+              <button id="cal-sig" aria-label="Mes siguiente">›</button>
+            </div>
+            <div class="cal" id="cal-grid"></div>
+            <div class="leyenda">
+              <span class="t-FESTIVO">Festivo</span><span class="t-VACACIONES">Vacaciones</span><span class="t-BAJA">Baja médica</span>
+              <span class="t-ASUNTOS_PROPIOS">Asuntos propios</span><span class="t-PERMISO">Permiso</span>
+            </div>
+            <p class="ayuda" style="margin-top:12px">Toca un día para marcarlo o ver quién falta. Para periodos largos (vacaciones, bajas) usa el botón.</p>
+            <button class="btn" id="cal-nuevo">+ Marcar días</button>
+          </div>
+        </div>
+
+        <!-- PERSONAL -->
+        <div id="p-personal" class="panel hidden">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+              <div><h2>Empleados</h2><div class="m" id="u-cuenta"></div></div>
+              <button class="btn peq" id="u-nuevo">+ Nuevo</button>
+            </div>
+            <input id="u-buscar" type="search" name="buscar-empleado" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly data-lpignore="true" placeholder="Buscar por nombre o email" style="margin-top:12px">
+            <ul class="lista" id="u-lista" style="margin-top:6px"></ul>
+            <button class="btn peligro" id="u-pin-todos" style="margin-top:14px">Nuevo PIN para todos</button>
+            <p class="m" style="margin-top:6px">Genera un PIN de 6 cifras para cada empleado activo (de la empresa elegida arriba, o de todas). Tu PIN no cambia. Los PIN anteriores dejan de funcionar; si el PIN único de Coches está activado, también los antiguos de 4 cifras de Coches.</p>
+          </div>
+        </div>
+
+        <!-- FICHAJES: ver y corregir -->
+        <div id="p-corregir" class="panel hidden">
+          <div class="card hidden" id="cf-card">
+            <h2>Tus cambios: confirmación del trabajador</h2>
+            <p class="ayuda">Cuando añades o cambias una hora, el trabajador la confirma desde la app y entonces sale firmada en su hoja de registro. Mientras tanto, esa casilla de firma queda en blanco.</p>
+            <div id="cf-lista"></div>
+          </div>
+          <div class="card hidden" id="co-pend-card">
+            <h2>Correcciones pedidas por los empleados</h2>
+            <div id="co-pend"></div>
+          </div>
+          <div class="card">
+            <h2>Fichajes de un empleado</h2>
+            <p class="ayuda">Revisa y corrige cualquier día. Los cambios se ven al momento en los dos Excel. Nada se borra: lo anulado queda guardado con tu nombre y el motivo, como exige la normativa.</p>
+            <label for="c-empleado">Empleado</label>
+            <select id="c-empleado"></select>
+            <div class="mini" id="c-atajos">
+              <button data-r="mes">Este mes</button><button data-r="pasado">Mes pasado</button><button data-r="30">Últimos 30 días</button>
+            </div>
+            <div class="fila2">
+              <div><label for="c-desde">Desde</label><input id="c-desde" type="date"></div>
+              <div><label for="c-hasta">Hasta</label><input id="c-hasta" type="date"></div>
+            </div>
+            <div class="interruptor" style="margin-top:12px"><span class="m">Mostrar fines de semana sin fichajes</span><input type="checkbox" id="c-findes"></div>
+            <div style="height:12px"></div>
+            <button class="btn" id="c-ver">Ver fichajes</button>
+          </div>
+          <div id="c-resumen"></div>
+          <div id="c-dias"></div>
+        </div>
+
+        <!-- INFORMES -->
+        <div id="p-informes" class="panel hidden">
+          <div class="card">
+            <h2>Registro mensual por empleado</h2>
+            <p class="ayuda">Elige el registro sencillo para la Inspección o el completo para uso interno.</p>
+            <label for="i-mes">Mes</label>
+            <select id="i-mes"></select>
+            <label for="i-empleado">Empleado</label>
+            <select id="i-empleado"></select>
+            <label for="i-formato">Tipo de registro</label>
+            <select id="i-formato">
+              <option value="inspeccion">Para la Inspección (mañana y tarde, con columnas de firma)</option>
+              <option value="completo">Completo (con motivos, ubicación y detalle de cada fichaje)</option>
+            </select>
+            <label for="i-archivo">Archivo</label>
+            <select id="i-archivo"><option value="pdf">PDF (listo para imprimir o enviar)</option><option value="xlsx">Excel (para retocar antes de enviarlo)</option></select>
+            <div style="height:14px"></div>
+            <button class="btn" id="i-descargar">Descargar</button>
+          </div>
+          <div class="card">
+            <h2>Todos los empleados de golpe</h2>
+            <p class="ayuda">Un ZIP con el Excel de cada empleado activo (de la empresa elegida arriba, o de todas). Se generan de uno en uno y verás el progreso: con 27 personas tarda unos 2–3 minutos.</p>
+            <div class="fila2">
+              <div><label for="z-mes">Mes</label><select id="z-mes"></select></div>
+              <div><label for="z-anio">Año</label><select id="z-anio"></select></div>
+            </div>
+            <label for="z-archivo">Archivo</label>
+            <select id="z-archivo"><option value="pdf">PDF</option><option value="xlsx">Excel</option></select>
+            <label for="z-formato">Qué registro</label>
+            <select id="z-formato">
+              <option value="inspeccion">Solo los de la Inspección</option>
+              <option value="completo">Solo los completos (con resumen)</option>
+              <option value="ambos">Los dos (en carpetas separadas)</option>
+            </select>
+            <div style="height:14px"></div>
+            <button class="btn" id="z-descargar">Descargar todos (ZIP)</button>
+          </div>
+          <div class="card">
+            <h2>Archivar mes completo</h2>
+            <p class="ayuda">Guarda en tu Google Drive, en «Registro de jornada (archivo) / año / mes», el registro para la Inspección de cada empleado y, en la subcarpeta «Completo», la versión completa y un resumen. Tarda 2–3 minutos.</p>
+            <button class="btn sec" id="i-archivar">Archivar el mes seleccionado en Drive</button>
+            <div id="i-carpeta" class="det" style="margin-top:10px"></div>
+            <div style="height:14px"></div>
+            <div class="interruptor">
+              <div><h3>Archivo automático</h3><div class="m">El día 1 de cada mes, a las 4:00, archiva el mes anterior.</div></div>
+              <input type="checkbox" id="i-auto" aria-label="Archivo automático">
+            </div>
+          </div>
+          <div class="card">
+            <h2>Fichajes detallados (CSV)</h2>
+            <p class="ayuda">Cada fichaje con GPS, dirección y código de verificación, para auditorías.</p>
+            <div class="fila2">
+              <div><label for="e-desde">Desde</label><input id="e-desde" type="date"></div>
+              <div><label for="e-hasta">Hasta</label><input id="e-hasta" type="date"></div>
+            </div>
+            <div style="height:14px"></div>
+            <button class="btn sec" id="e-descargar">Descargar CSV</button>
+          </div>
+        </div>
+
+        <!-- VACACIONES (admin) -->
+        <div id="p-vacaciones" class="panel hidden">
+          <div class="card">
+            <h2>Solicitudes pendientes</h2>
+            <div id="v-pendientes"></div>
+          </div>
+          <div class="card">
+            <h2>Días de cada empleado · <span id="v-anio"></span></h2>
+            <p class="ayuda">Quedan = días del año − aprobados (disfrutados o programados) − pendientes. Los no disfrutados caducan al acabar el año, salvo que los pases al siguiente. La base de cada uno se cambia en Personal.</p>
+            <div id="v-sobras-aviso"></div>
+            <div id="v-saldos"></div>
+            <button class="btn sec" id="v-cierre" style="margin-top:14px">Marcar cierre de empresa (vacaciones para todos)</button>
+            <p class="m" style="margin-top:6px">Ej.: del 15 al 31 de agosto o del 22 de diciembre al 7 de enero. Se descuenta a todos los marcados; los festivos y fines de semana no cuentan.</p>
+          </div>
+          <div class="card">
+            <h2>Últimas resueltas</h2>
+            <ul class="lista" id="v-resueltas"></ul>
+          </div>
+        </div>
+
+        <!-- HORAS EXTRA (admin) -->
+        <div id="p-extra" class="panel hidden">
+          <div class="card">
+            <h2>Solicitudes pendientes</h2>
+            <div id="he-pendientes"></div>
+          </div>
+          <div class="card">
+            <h2>Horas extra por empleado <span class="m" id="he-a-anio"></span></h2>
+            <p class="ayuda">«Hechas» sale de los fichajes (lo trabajado por encima del horario). Límite legal: 80 h al año, sin contar las compensadas con descanso.</p>
+            <div id="he-totales"></div>
+          </div>
+          <div class="card">
+            <h2>Últimas resueltas</h2>
+            <ul class="lista" id="he-resueltas"></ul>
+          </div>
+        </div>
+
+        <!-- INCIDENCIAS (admin) -->
+        <div id="p-incidencias" class="panel hidden">
+          <div class="card">
+            <h2>Abiertas</h2>
+            <div id="ai-abiertas"></div>
+          </div>
+          <div class="card">
+            <h2>Resueltas recientemente</h2>
+            <ul class="lista" id="ai-cerradas"></ul>
+          </div>
+        </div>
+
+        <!-- NÓMINAS -->
+        <div id="p-nominas" class="panel hidden">
+          <div id="n-estado"></div>
+          <div class="card">
+            <h2>Subir nóminas</h2>
+            <p class="ayuda">Elige el mes y uno o varios PDF. Si el nombre del archivo contiene el nombre o el NIF del empleado, se asigna solo; si no, elígelo en la lista. Se guardan en tu Google Drive, en «Nóminas».</p>
+            <label for="n-mes">Mes</label>
+            <select id="n-mes"></select>
+            <input type="file" id="n-file" accept="application/pdf" multiple class="hidden">
+            <div style="height:12px"></div>
+            <button class="btn sec" id="n-elegir">Elegir PDF…</button>
+            <div id="n-cola"></div>
+          </div>
+          <div class="card">
+            <h2>Nóminas del mes</h2>
+            <ul class="lista" id="n-lista"></ul>
+          </div>
+        </div>
+
+        <!-- AJUSTES -->
+        <div id="p-ajustes" class="panel hidden">
+          <div class="card">
+            <h2>Empresas</h2>
+            <p class="ayuda">Cada empleado pertenece a una empresa. Su nombre, CIF y logo salen en los Excel de sus trabajadores y en la app de cada uno.</p>
+            <div id="s-empresas"></div>
+            <input type="file" id="s-logo-file" accept="image/png,image/jpeg" class="hidden">
+            <button class="btn sec" id="s-emp-nueva" style="margin-top:12px">+ Añadir empresa</button>
+          </div>
+          <div class="card">
+            <h2>Sedes y radio de fichaje</h2>
+            <p class="ayuda">El personal de Oficina solo puede fichar dentro del radio. Para fijar las coordenadas, ponte en la puerta y pulsa «Usar mi ubicación actual».</p>
+            <div id="s-sedes"></div>
+            <button class="btn sec" id="s-nueva" style="margin-top:12px">+ Añadir sede</button>
+          </div>
+          <div class="card">
+            <h2>Funcionamiento</h2>
+            <label for="s-prec">Precisión GPS máxima aceptada (m)</label><input id="s-prec" type="number" inputmode="numeric" min="10" max="500">
+            <label for="s-sesion">Días que dura la sesión en el móvil</label><input id="s-sesion" type="number" inputmode="numeric" min="1" max="365">
+            <label for="s-hmax">Horas tras las que una entrada sin salida se da por olvidada</label><input id="s-hmax" type="number" inputmode="numeric" min="8" max="24">
+          </div>
+          <div class="card">
+            <h2>Horario de la empresa</h2>
+            <p class="ayuda">Sirve para calcular las horas extra en el Excel completo (uso interno). Lo que se trabaje por encima cuenta como extra; fines de semana, festivos y ausencias tienen 0 h previstas.</p>
+            <div class="fila2">
+              <div><label for="s-j-lj">Horas lunes a jueves</label><input id="s-j-lj" type="time"></div>
+              <div><label for="s-j-v">Horas viernes</label><input id="s-j-v" type="time"></div>
+            </div>
+            <div class="fila2">
+              <div><label for="s-v-desde">Verano desde</label><input id="s-v-desde" type="date"></div>
+              <div><label for="s-v-hasta">Verano hasta</label><input id="s-v-hasta" type="date"></div>
+            </div>
+            <label for="s-j-verano">Horas al día en verano (lunes a viernes)</label><input id="s-j-verano" type="time">
+            <p class="m" style="margin-top:6px">El horario de verano se repite cada año en las mismas fechas.</p>
+            <div class="interruptor" style="margin-top:16px"><div><h3>Fichar el almuerzo</h3><div class="m">Desactivado: no aparece el botón de almuerzo ni sus columnas en el Excel. Cuenta como trabajo igualmente, así que las horas no cambian. Los almuerzos ya fichados se conservan y siguen saliendo en el Excel de ese mes.</div></div><input type="checkbox" id="s-almuerzo"></div>
+            <div class="interruptor" style="margin-top:16px"><div><h3>Firma electrónica en la hoja de registro</h3><div class="m">Activado: en las casillas de Firma sale el nombre del trabajador (por ejemplo «J. Moreno»), porque cada hora la ficha él mismo con su usuario. Si la hora la pidió corregir él, o la cambiaste tú y él la ha confirmado en la app, también lleva su firma; mientras no la confirme, esa casilla queda en blanco. Desactivado: las casillas quedan en blanco para firmar a mano.</div></div><input type="checkbox" id="s-firma"></div>
+          </div>
+          <div class="card">
+            <h2>Apartados para los empleados</h2>
+            <p class="ayuda">Desactiva lo que no quieras usar: desaparece de la app de los empleados (tú sigues viendo el historial). Recuerda pulsar «Guardar ajustes».</p>
+            <div class="interruptor"><div><h3>Vacaciones</h3><div class="m">Ver sus días y pedir vacaciones</div></div><input type="checkbox" id="s-mod-vac"></div>
+            <div class="interruptor" style="margin-top:10px"><div><h3>Horas extra</h3><div class="m">Pedir permiso para hacer horas extra</div></div><input type="checkbox" id="s-mod-he"></div>
+            <div class="interruptor" style="margin-top:10px"><div><h3>Corregir fichaje</h3><div class="m">Pedir que se añada un fichaje olvidado</div></div><input type="checkbox" id="s-mod-cor"></div>
+            <div class="interruptor" style="margin-top:10px"><div><h3>Incidencias</h3><div class="m">Comunicar problemas de informática, oficina, vehículos…</div></div><input type="checkbox" id="s-mod-inc"></div>
+            <p class="m" style="margin-top:10px">Las nóminas se activan más abajo, en «Vacaciones y nóminas».</p>
+          </div>
+          <div class="card">
+            <h2>Panel de administración</h2>
+            <label for="s-admin-min">Pedir el PIN otra vez tras…</label>
+            <select id="s-admin-min">
+              <option value="30">30 minutos sin usarlo</option>
+              <option value="120">2 horas sin usarlo</option>
+              <option value="360">6 horas sin usarlo (máximo)</option>
+            </select>
+            <p class="m" style="margin-top:6px">Mientras lo uses no caduca, aunque recargues la página. «Cerrar panel» lo bloquea al momento.</p>
+          </div>
+          <div class="card">
+            <h2>Versión y mantenimiento</h2>
+            <div id="ver-info" class="det"></div>
+            <label for="s-ver-modo">Si alguien tiene una versión antigua de la app</label>
+            <select id="s-ver-modo">
+              <option value="obligar">Obligar a actualizar (no puede fichar ni enviar nada hasta actualizar)</option>
+              <option value="avisar">Solo avisar</option>
+            </select>
+            <button class="btn sec" id="s-forzar" style="margin-top:10px">Forzar a todos a la versión actual ya</button>
+            <div style="height:16px"></div>
+            <h3>Modo mantenimiento</h3>
+            <p class="ayuda">Mientras pruebas cambios, solo tú, los demás administradores y quien marques aquí podréis usar la app. El resto verá el mensaje de abajo. Se activa y desactiva al momento (no hace falta «Guardar ajustes»).</p>
+            <div id="mt-estado"></div>
+            <label for="mt-msg">Mensaje para los demás</label>
+            <textarea id="mt-msg" maxlength="300"></textarea>
+            <label>También pueden usarla</label>
+            <input id="mt-buscar" type="search" autocomplete="off" placeholder="Filtrar por nombre" style="margin-bottom:6px">
+            <div id="mt-lista" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 10px"></div>
+            <div class="acciones" style="margin-top:12px"><button class="btn" id="mt-guardar">Activar mantenimiento</button></div>
+          </div>
+          <div class="card">
+            <h2>Seguridad del fichaje</h2>
+            <div class="interruptor"><div><h3>Vincular cada cuenta a su dispositivo</h3><div class="m">Solo se podrá fichar desde los móviles u ordenadores autorizados de cada persona (hasta 3). Evita que un compañero fiche por otro desde su propio móvil.</div></div><input type="checkbox" id="s-vinc"></div>
+            <div class="interruptor" style="margin-top:10px"><div><h3>Autorizar solo el primer dispositivo</h3><div class="m">El primer dispositivo con el que ficha cada persona queda autorizado sin que tengas que aprobarlo. Los siguientes (móvil nuevo, otro ordenador) sí los apruebas tú en Personal.</div></div><input type="checkbox" id="s-vinc-auto"></div>
+            <p class="m" style="margin-top:10px">Siempre activo: si un mismo dispositivo ficha por dos personas en menos de 12 horas, te llega un email y aparece en Admin › Hoy › Alertas. También se anota cuando alguien ficha desde un dispositivo nuevo.</p>
+          </div>
+          <div class="card">
+            <h2>Conservación de los registros</h2>
+            <p class="ayuda">La ley obliga a guardar el registro de jornada 4 años. Pasado ese plazo conviene borrarlo (protección de datos). Primero se muestra cuántos hay; no se borra nada sin tu confirmación.</p>
+            <button class="btn sec" id="s-purgar">Revisar registros de más de 4 años</button>
+          </div>
+          <div class="card">
+            <h2>Avisos por email</h2>
+            <p class="ayuda">Elige quién recibe cada tipo de aviso. Pausa a alguien (por ejemplo, mientras haces pruebas) sin quitarlo. Recuerda pulsar «Guardar ajustes».</p>
+            <div id="s-destinos"></div>
+            <div class="fila2" style="margin-top:10px">
+              <div><input id="s-dest-nuevo" type="email" inputmode="email" autocomplete="off" placeholder="otro@arquiforma.com" aria-label="Nuevo destinatario"></div>
+              <div><button class="btn sec" id="s-dest-add">+ Añadir</button></div>
+            </div>
+            <div id="s-email-info" class="det"></div>
+            <button class="btn sec" id="s-probar" style="margin-top:12px">Enviar email de prueba</button>
+          </div>
+          <div class="card">
+            <h2>Vacaciones y nóminas</h2>
+            <label for="s-vac">Días laborables de vacaciones al año (por defecto)</label>
+            <input id="s-vac" type="number" inputmode="numeric" min="0" max="60">
+            <p class="m" style="margin-top:6px">22 laborables equivalen a los 30 naturales del Estatuto. Se puede cambiar a cada persona en Personal.</p>
+            <div class="interruptor" style="margin-top:14px">
+              <div><h3>Mostrar nóminas a los empleados</h3><div class="m">Activado: cada uno ve y descarga sus nóminas en «Yo». Desactivado: nadie las ve (puedes ir subiéndolas igualmente).</div></div>
+              <input type="checkbox" id="s-nominas" aria-label="Nóminas visibles">
+            </div>
+          </div>
+          <div class="card">
+            <h2>Fichar desde la oficina</h2>
+            <div class="interruptor">
+              <div><h3>Exigir estar en la oficina</h3><div class="m">Si lo desactivas, el personal de Oficina podrá fichar desde cualquier sitio. También puedes permitirlo solo a algunas personas desde Personal.</div></div>
+              <input type="checkbox" id="s-geocerca" aria-label="Exigir estar en la oficina">
+            </div>
+          </div>
+          <div class="card">
+            <h2>Recordatorios por email</h2>
+            <div class="interruptor">
+              <div><h3>Avisar a quien olvide fichar</h3><div class="m">De lunes a viernes, excepto festivos y ausencias del calendario. A ti te llega un resumen.</div></div>
+              <input type="checkbox" id="s-recordatorios" aria-label="Recordatorios">
+            </div>
+            <label for="s-h-entrada">Aviso si no ha fichado la entrada a las</label><input id="s-h-entrada" type="time">
+            <div class="fila2">
+              <div><label for="s-h-salida">Aviso de salida (lunes a jueves)</label><input id="s-h-salida" type="time"></div>
+              <div><label for="s-h-viernes">Aviso de salida (viernes)</label><input id="s-h-viernes" type="time"></div>
+            </div>
+          </div>
+          <button class="btn" id="s-guardar">Guardar ajustes</button>
+          <div class="card" style="margin-top:14px">
+            <h2>App de coches</h2>
+            <div class="interruptor" style="margin-bottom:10px">
+              <div><h3>Entrar en Coches con el PIN de Fichaje</h3><div class="m">Activado: en Coches cada trabajador elige su nombre y escribe su PIN de 6 cifras de Fichaje (y también puede abrir Coches desde aquí). Desactivado: Coches funciona como siempre, con su propio PIN de 4 cifras.</div></div>
+              <input type="checkbox" id="k-unico" aria-label="PIN único para Coches">
+            </div>
+            <p class="ayuda">El administrador de Coches sigue siendo el de siempre, con su propio PIN. Para activar el PIN único hace falta la conexión de abajo.</p>
+            <div id="k-estado"></div>
+            <label for="k-api">Dirección del script de Coches (termina en /exec)</label><input id="k-api" inputmode="url">
+            <label for="k-pin">PIN de administrador de Coches</label><input id="k-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="Solo si quieres cambiarlo">
+            <div class="acciones">
+              <button class="btn" id="k-guardar">Guardar conexión</button>
+            </div>
+            <button class="btn sec" id="k-sync" style="margin-top:10px">Añadir a Coches a los empleados que faltan</button>
+          </div>
+          <div class="card" style="margin-top:14px">
+            <h2>Integridad del registro</h2>
+            <p class="ayuda">Comprueba que nadie ha modificado a mano ningún fichaje en la hoja.</p>
+            <button class="btn sec" id="s-integridad">Comprobar ahora</button>
+            <div id="s-integridad-res" style="margin-top:10px"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COCHES (la app de reservas, dentro de esta app y con la misma sesión) -->
+    <section id="v-coches" class="hidden"></section>
+
+    <!-- YO -->
+    <section id="v-ajustes" class="hidden">
+      <div class="card">
+        <h2 id="aj-nombre"></h2>
+        <ul class="lista">
+          <li><span>Email</span><span class="m" id="aj-email"></span></li>
+          <li><span>Perfil</span><span class="m" id="aj-perfil"></span></li>
+          <li><span>Sede</span><span class="m" id="aj-sede"></span></li>
+        </ul>
+        <div style="height:14px"></div>
+        <button class="btn sec" id="b-salir">Cerrar sesión en este móvil</button>
+        <p class="m" id="yo-version" style="text-align:center;margin-top:12px"></p>
+      </div>
+      <div class="card hidden" id="yo-nominas">
+        <h2>Mis nóminas</h2>
+        <ul class="lista" id="yo-nominas-lista"></ul>
+      </div>
+    </section>
+  </main>
+
+  <nav id="nav" class="hidden">
+    <button data-v="v-fichar" class="activo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Fichar</button>
+    <button data-v="v-historial">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Historial</button>
+    <button data-v="v-vacaciones">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Solicitudes</button>
+    <button data-v="v-coches" id="nav-coches" class="hidden">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 17h14M6 17v2M18 17v2M4 13l2-6h12l2 6v4H4z"/><circle cx="8" cy="14" r="1"/><circle cx="16" cy="14" r="1"/></svg>Coches</button>
+    <button data-v="v-admin" id="nav-admin" class="hidden">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Admin</button>
+    <button data-v="v-ajustes">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>Yo</button>
+  </nav>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="hoja" id="modal-hoja"></div></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="barra" class="barra hidden"></div>
+  <!-- Pantalla de mantenimiento / actualización obligatoria -->
+  <div id="bloqueo-app" class="bloqueo hidden">
+    <div class="card" style="max-width:420px;margin:0 auto;text-align:center">
+      <div id="bq-icono" style="font-size:44px">🛠️</div>
+      <h2 id="bq-titulo" style="margin-top:6px">App en mantenimiento</h2>
+      <p id="bq-texto" class="ayuda" style="font-size:15px"></p>
+      <button class="btn" id="bq-boton">Reintentar</button>
+      <p class="m" id="bq-pie" style="margin-top:10px"></p>
+    </div>
+  </div>
+  <div id="cargando" class="cargando hidden"><div class="spinner"></div><p id="cargando-txt"></p></div>
+
+  <script src="config.js"></script>
+  <script src="geo.js?v=18b"></script>
+  <script src="app.js?v=18b"></script>
+</body>
+</html>
