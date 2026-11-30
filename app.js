@@ -1604,7 +1604,7 @@
     return apiCache({ action: 'adminCorreccionesPend' }, function (r0) {
       var r = porEmpresa(r0, ['pendientes']);
       S.nCoPend = r.pendientes.length; pintarBadgeCo();
-      $('co-pend-card').classList.toggle('hidden', !n);
+      $('co-pend-card').classList.toggle('hidden', !r.pendientes.length);
       $('co-pend').innerHTML = r.pendientes.map(function (x) {
         return '<div class="fila-admin"><div class="cab"><b>' + esc(x.nombre) + '</b><span class="m">' + esc(fechaCorta(x.fecha)) + '</span></div>' +
           '<div class="det">Añadir: <b>' + x.items.map(function (i) { return esc((ETQ[i.tipo] || i.tipo) + ' ' + i.hora); }).join(', ') + '</b><br>«' + esc(x.motivo) + '»</div>' +
