@@ -78,6 +78,8 @@
     .aviso.info { background: var(--brand-soft); color: var(--brand); }
     .gps { text-align: center; font-size: 13px; color: var(--muted); }
 
+    .opcion { display: flex; gap: 10px; align-items: center; padding: 12px; margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; font-size: 15px; cursor: pointer; }
+    .opcion input { width: 20px; height: 20px; margin: 0; flex: none; }
     .lista { list-style: none; margin: 0; padding: 0; }
     .lista li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
     .lista li:last-child { border-bottom: 0; }
@@ -434,6 +436,8 @@
             </div>
             <input id="u-buscar" type="search" name="buscar-empleado" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly data-lpignore="true" placeholder="Buscar por nombre o email" style="margin-top:12px">
             <ul class="lista" id="u-lista" style="margin-top:6px"></ul>
+            <button class="btn" id="u-accesos" style="margin-top:14px">Enviar accesos por email</button>
+            <p class="m" style="margin-top:6px">Manda a cada empleado un email con el enlace de la app, su usuario, un PIN nuevo y cómo instalarla en el móvil. Respeta la empresa elegida arriba. Tu PIN no cambia.</p>
             <button class="btn peligro" id="u-pin-todos" style="margin-top:14px">Nuevo PIN para todos</button>
             <p class="m" style="margin-top:6px">Genera un PIN de 6 cifras para cada empleado activo (de la empresa elegida arriba, o de todas). Tu PIN no cambia. Los PIN anteriores dejan de funcionar; si el PIN único de Coches está activado, también los antiguos de 4 cifras de Coches.</p>
           </div>
@@ -805,7 +809,7 @@
   <div id="cargando" class="cargando hidden"><div class="spinner"></div><p id="cargando-txt"></p></div>
 
   <script src="config.js"></script>
-  <script src="geo.js?v=18b"></script>
-  <script src="app.js?v=18b"></script>
+  <script src="geo.js?v=19"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>

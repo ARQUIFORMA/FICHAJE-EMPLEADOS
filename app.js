@@ -116,7 +116,7 @@
     var nav = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'navegador';
     return so + ' · ' + nav;
   }
-  var APP_V = 18;
+  var APP_V = 19;
   /** Botón de pausa: almuerzo antes de las 13:00 (si está activado en Ajustes) o comida desde las 13:00. */
   function pintarPausa() {
     var bp = $('b-pausa'); if (!bp) return;
@@ -617,6 +617,45 @@
       .catch(function (e) { toast(e.message, 6000); }).finally(function () { cargando(false); });
   });
 
+  // ----- Enviar accesos por email -----
+  function enviarAccesos(payload) {
+    cargando(true, 'Enviando emails…');
+    payload.action = 'adminEnviarAccesos'; payload.appUrl = location.href.split('#')[0].split('?')[0];
+    api(payload).then(function (r) {
+      cargarEmpleados(true);
+      abrirModal('<h2>Accesos enviados</h2><p class="ayuda">' + esc(r.mensaje) + '</p>' +
+        (r.enviados.length ? '<ul class="lista">' + r.enviados.map(function (x) {
+          return '<li><div><div class="t">' + esc(x.nombre) + '</div><div class="m">' + esc(x.email) + '</div></div><span class="chip est-APROBADA">Enviado</span></li>'; }).join('') + '</ul>' : '') +
+        (r.fallidos.length ? '<h3 style="margin-top:14px">No se pudo enviar: dáselo a mano</h3><p class="m">Estos PIN solo se muestran ahora.</p><ul class="lista">' + r.fallidos.map(function (x) {
+          return '<li><div><div class="t">' + esc(x.nombre) + '</div><div class="m">' + esc(x.email) + '</div></div><b style="font-size:18px;letter-spacing:2px">' + esc(x.pin) + '</b></li>'; }).join('') + '</ul>' : '') +
+        '<div class="acciones"><button class="btn" id="ea-ok">Hecho</button></div>');
+      if (r.fallidos.length) S.modalFijo = true;
+      $('ea-ok').addEventListener('click', function () {
+        if (r.fallidos.length && !confirm('¿Has apuntado los PIN que no se pudieron enviar? No se volverán a mostrar.')) return;
+        S.modalFijo = false; cerrarModal();
+      });
+    }).catch(function (e) { toast(e.message, 7000); }).finally(function () { cargando(false); });
+  }
+  $('u-accesos').addEventListener('click', function () {
+    var yo = (S.usuario && S.usuario.email) || '';
+    var gente = S.empleados.filter(function (u) { return u.activo && deFiltro(u) && u.email !== yo; });
+    var sinEntrar = gente.filter(function (u) { return !u.ultimoAcceso; }).length;
+    var quien = S.filtro ? nombreEmpresa(S.filtro) : 'todas las empresas';
+    abrirModal('<h2>Enviar accesos por email</h2><p class="ayuda">Cada empleado de <b>' + esc(quien) + '</b> recibirá un email con el enlace de la app, su usuario, un <b>PIN nuevo</b> y cómo instalarla en el móvil. El PIN que tuviera antes deja de funcionar. Tu acceso no cambia.</p>' +
+      '<label class="opcion"><input type="radio" name="ea-quien" value="sin" checked><span>Solo los que aún no han entrado nunca (<b>' + sinEntrar + '</b>)</span></label>' +
+      '<label class="opcion"><input type="radio" name="ea-quien" value="todos"><span>Todos los activos (<b>' + gente.length + '</b>)</span></label>' +
+      '<div class="acciones"><button class="btn sec" id="ea-no">Cancelar</button><button class="btn" id="ea-si">Enviar</button></div>');
+    $('ea-no').addEventListener('click', cerrarModal);
+    $('ea-si').addEventListener('click', function () {
+      var todos = document.querySelector('input[name="ea-quien"]:checked').value === 'todos';
+      var n = todos ? gente.length : sinEntrar;
+      if (!n) return toast('No hay nadie en ese grupo.');
+      if (!confirm('¿Enviar el acceso a ' + n + (n === 1 ? ' persona' : ' personas') + '?')) return;
+      cerrarModal();
+      enviarAccesos({ todos: true, soloSinEntrar: !todos, empresa: S.filtro });
+    });
+  });
+
   function mostrarListaPins(r) {
     var url = location.href.split('#')[0].split('?')[0];
     var filas = [['Nombre', 'Email', 'Empresa', 'PIN']].concat(r.lista.map(function (x) { return [x.nombre, x.email, x.empresa, x.pin]; }));
@@ -676,7 +715,7 @@
       '<div class="interruptor" style="margin-top:16px"><div><h3>Activo</h3><div class="m">Desactivar = baja. Su histórico se conserva.</div></div>' +
       '<input type="checkbox" id="m-activo"' + (u.activo ? ' checked' : '') + (u.esAdmin ? ' disabled' : '') + '></div>' +
       '<div class="acciones"><button class="btn sec" id="m-cancelar">Cancelar</button><button class="btn" id="m-guardar">' + (nuevo ? 'Crear y generar PIN' : 'Guardar') + '</button></div>' +
-      (nuevo ? '' : '<button class="btn sec" id="m-pin" style="margin-top:10px">Generar PIN nuevo</button>' +
+      (nuevo ? '' : (u.activo ? '<button class="btn" id="m-acceso" style="margin-top:10px">Enviar acceso por email</button>' : '') + '<button class="btn sec" id="m-pin" style="margin-top:10px">Generar PIN nuevo (sin email)</button>' +
                     '<button class="btn sec" id="m-informe" style="margin-top:10px">Excel de este mes (Inspección)</button>')
     );
     var pintarEquipo = function () {
@@ -715,6 +754,10 @@
       }).catch(function (e) { toast(e.message, 6000); }).finally(function () { cargando(false); });
     });
     if (!nuevo) {
+      if ($('m-acceso')) $('m-acceso').addEventListener('click', function () {
+        if (!confirm('¿Enviar a ' + u.nombre + ' (' + u.email + ') un email con el enlace de la app, su usuario y un PIN nuevo?\n\nSu PIN actual dejará de funcionar.')) return;
+        enviarAccesos({ emails: [u.email] });
+      });
       $('m-pin').addEventListener('click', function () {
         if (!confirm('¿Generar un PIN nuevo para ' + u.nombre + '? El actual dejará de funcionar y se cerrará su sesión.')) return;
         cargando(true);
@@ -1816,7 +1859,7 @@
           ' · usados ' + x.usados + (x.pendientes ? ' · pendientes ' + x.pendientes : '') +
           (x.sobrantesAnterior > 0 ? '<br>Sin disfrutar de ' + (r.anio - 1) + ': <b>' + x.sobrantesAnterior + '</b>' + (x.yaPasados ? ' · ya pasados' : '') : '') + '</div>' +
           '<div class="mini">' + (x.sobrantesAnterior > 0 && !x.yaPasados ? '<button data-pasar="' + i + '">Pasar ' + x.sobrantesAnterior + ' a ' + r.anio + '</button>' : '') +
-          '<button data-ajus="' + i + '">± Ajustar días</button></div></div>';
+          '<button data-ajus="' + i + '">+ Añadir días libres</button></div></div>';
       }).join('') || '<p class="m">No hay empleados.</p>';
       $('v-saldos').querySelectorAll('[data-pasar]').forEach(function (b) {
         b.addEventListener('click', function () {
@@ -1836,19 +1879,49 @@
   }
   function ajustarVac(x, anio) {
     var lista = x.ajustes.map(function (a) {
-      return '<li><span>' + (a.dias > 0 ? '+' : '') + a.dias + ' · ' + esc(a.motivo) + '</span><button class="btn peligro peq" data-borra="' + esc(a.id) + '">Quitar</button></li>';
+      return '<li><span>' + (a.dias > 0 ? '+' : '') + String(a.dias).replace('.', ',') + ' · ' + esc(a.motivo) + '</span><button class="btn peligro peq" data-borra="' + esc(a.id) + '">Quitar</button></li>';
     }).join('');
-    abrirModal('<h2>Días de ' + esc(x.nombre) + ' en ' + anio + '</h2><p class="ayuda">Base: ' + x.base + ' días. Suma días (antigüedad, convenio, días de otro año) o réstalos.</p>' +
+    abrirModal('<h2>Días de ' + esc(x.nombre) + ' en ' + anio + '</h2><p class="ayuda">Base: ' + x.base + ' días. Aquí sumas días libres (por horas extra, por trabajar un festivo, por convenio…) o los restas. Se suman a sus vacaciones disponibles y él los ve en su apartado de Vacaciones.</p>' +
       (lista ? '<ul class="lista">' + lista + '</ul>' : '') +
-      '<div class="fila2"><div><label for="aj-dias">Días (− para restar)</label><input id="aj-dias" type="number" inputmode="numeric" step="1" placeholder="2"></div>' +
-      '<div><label for="aj-mot">Motivo</label><input id="aj-mot" placeholder="Ej.: antigüedad"></div></div>' +
+      '<label for="aj-tipo">¿Por qué?</label><select id="aj-tipo">' +
+        '<option value="HORAS_EXTRA">Compensación de horas extra</option>' +
+        '<option value="FESTIVO">Ha trabajado un festivo</option>' +
+        '<option value="AJUSTE">Otro motivo (antigüedad, convenio, restar días…)</option></select>' +
+      '<div id="aj-he" class="fila2"><div><label for="aj-horas">Horas extra</label><input id="aj-horas" type="number" inputmode="decimal" step="0.5" min="0" placeholder="16"></div>' +
+        '<div><label for="aj-jornada">Horas de un día</label><input id="aj-jornada" type="number" inputmode="decimal" step="0.5" min="1" value="8"></div></div>' +
+      '<div id="aj-fe" class="hidden"><label for="aj-fecha">Festivo que trabajó</label><input id="aj-fecha" type="date"></div>' +
+      '<div class="fila2"><div><label for="aj-dias">Días libres</label><input id="aj-dias" type="number" inputmode="decimal" step="0.5" placeholder="2"></div>' +
+      '<div><label for="aj-mot">Nota (opcional)</label><input id="aj-mot" placeholder="Ej.: entrega Altea"></div></div>' +
+      '<p class="m" id="aj-ayuda"></p>' +
       '<div class="acciones"><button class="btn sec" id="aj-no">Cerrar</button><button class="btn" id="aj-ok">Añadir</button></div>');
+    var tipo = function () { return $('aj-tipo').value; };
+    var calcular = function () {
+      if (tipo() !== 'HORAS_EXTRA') return;
+      var h = Number($('aj-horas').value), j = Number($('aj-jornada').value) || 8;
+      if (h > 0) $('aj-dias').value = Math.round(h / j * 2) / 2;
+      $('aj-ayuda').textContent = h > 0 ? h + ' h ÷ ' + j + ' h = ' + (h / j).toFixed(2).replace('.', ',') + ' días (redondeado a medios días; puedes cambiarlo).' : '';
+    };
+    var cambiarTipo = function () {
+      $('aj-he').classList.toggle('hidden', tipo() !== 'HORAS_EXTRA');
+      $('aj-fe').classList.toggle('hidden', tipo() !== 'FESTIVO');
+      $('aj-mot').placeholder = tipo() === 'AJUSTE' ? 'Ej.: antigüedad (obligatorio)' : 'Ej.: entrega Altea';
+      $('aj-dias').min = tipo() === 'AJUSTE' ? '' : '0.5';
+      if (tipo() === 'FESTIVO' && !$('aj-dias').value) $('aj-dias').value = 1;
+      $('aj-ayuda').textContent = tipo() === 'FESTIVO' ? 'Normalmente 1 día por festivo trabajado; mira lo que diga tu convenio (algunos dan más).' :
+        tipo() === 'AJUSTE' ? 'Pon un número negativo para restar días.' : '';
+      calcular();
+    };
+    $('aj-tipo').addEventListener('change', cambiarTipo);
+    $('aj-horas').addEventListener('input', calcular); $('aj-jornada').addEventListener('input', calcular);
+    cambiarTipo();
     $('aj-no').addEventListener('click', cerrarModal);
     $('aj-ok').addEventListener('click', function () {
       var d = Number($('aj-dias').value);
       if (!d) return toast('Pon el número de días.');
+      if (tipo() === 'FESTIVO' && !$('aj-fecha').value) return toast('Indica qué festivo trabajó.');
+      if (tipo() === 'AJUSTE' && $('aj-mot').value.trim().length < 3) return toast('Escribe el motivo.');
       cargando(true);
-      api({ action: 'adminAjusteVacaciones', email: x.email, anio: anio, dias: d, motivo: $('aj-mot').value.trim() })
+      api({ action: 'adminAjusteVacaciones', email: x.email, anio: anio, dias: d, tipo: tipo(), horas: $('aj-horas').value, fecha: $('aj-fecha').value, motivo: $('aj-mot').value.trim() })
         .then(function (k) { cerrarModal(); toast(k.mensaje); return cargarSolicitudes(); }).catch(function (e) { toast(e.message); }).finally(function () { cargando(false); });
     });
     $('modal-hoja').querySelectorAll('[data-borra]').forEach(function (b) {
