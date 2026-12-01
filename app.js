@@ -116,7 +116,7 @@
     var nav = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'navegador';
     return so + ' · ' + nav;
   }
-  var APP_V = 19;
+  var APP_V = 20;
   /** Botón de pausa: almuerzo antes de las 13:00 (si está activado en Ajustes) o comida desde las 13:00. */
   function pintarPausa() {
     var bp = $('b-pausa'); if (!bp) return;
@@ -309,6 +309,10 @@
         if (ja.tipo !== 'INICIO_PAUSA') { var d = new Date(ja.fecha + 'T12:00:00').getDay(); $('co-items').querySelector('.co-hora').value = d === 5 ? '14:00' : '17:30'; }
       });
       pintarAvisoConfirmar(r.confirmaciones || 0, provisional);
+      S.push = r.push || { activo: false }; S.horarioHoy = r.horarioHoy || '';
+      $('aviso-modalidad').innerHTML = r.modalidadHoy ? '<div class="aviso info">' + (r.modalidadHoy === 'TELETRABAJO'
+        ? 'Hoy tienes <b>teletrabajo</b>: puedes fichar desde casa, sin ubicación.' : 'Hoy tienes <b>obra / trabajo fuera</b>: puedes fichar sin estar en la oficina.') + '</div>' : '';
+      if (!provisional) { pintarAvisos(); refrescarAvisos(); }
       cargarLogo(r.logoVer);
       if (!provisional && !yaPintado) prepararGeo();
       else if (provisional) { S.geo = null; actualizarBoton(); }
@@ -510,7 +514,7 @@
     if (id === 'p-hoy') { cargarResumen(); cargarAlertas(); }
     if (id === 'p-calendario') cargarEmpleados().then(cargarCalendario);
     if (id === 'p-personal' || id === 'p-corregir' || id === 'p-informes' || id === 'p-nominas') cargarEmpleados();
-    if (id === 'p-personal') { limpiarBusquedaAuto(); setTimeout(limpiarBusquedaAuto, 600); }
+    if (id === 'p-personal') { limpiarBusquedaAuto(); setTimeout(limpiarBusquedaAuto, 600); if (!S.horarios) cargarHorarios(); }
     if (id === 'p-vacaciones') cargarSolicitudes();
     if (id === 'p-nominas') cargarNominas();
     if (id === 'p-ajustes' || (id === 'p-informes' && !S.ajustes)) cargarAjustes();
@@ -593,6 +597,7 @@
       return '<li class="click" data-email="' + esc(u.email) + '"><div><div class="t">' + esc(u.nombre) + (u.esAdmin ? ' <span class="chip">admin</span>' : '') +
         (u.tienePin ? '' : ' <span class="chip">sin PIN</span>') + (u.sinGeocerca && u.perfil === 'Oficina' ? ' <span class="chip">ficha fuera</span>' : '') +
         (u.equipo && u.equipo.pendiente ? ' <span class="chip est-PENDIENTE">dispositivo por autorizar</span>' : '') +
+        (u.activo && S.horarios && S.horarios.length && !u.idHorario ? ' <span class="chip">sin horario</span>' : '') + (u.avisosMovil ? ' <span class="chip">🔔</span>' : '') +
         '</div><div class="m">' + (multiempresa() && !S.filtro ? esc(nombreEmpresa(u.idEmpresa)) + ' · ' : '') + esc(u.puesto ? u.puesto + ' · ' : '') + esc(u.email) + '</div></div>' +
         '<span class="perfil ' + (u.activo ? esc(u.perfil) : 'baja') + '">' + (u.activo ? esc(u.perfil) : 'Baja') + '</span></li>';
     }).join('') || '<li class="m">Sin resultados.</li>';
@@ -656,6 +661,311 @@
     });
   });
 
+
+  // ================= AVISOS EN EL MÓVIL (notificaciones) =================
+  var FB_VER = '10.12.2';
+  function pushSoportado() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function esIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function instalada() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+  function cargarScript(src) {
+    return new Promise(function (ok, mal) {
+      if (document.querySelector('script[src="' + src + '"]')) return ok();
+      var sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = function () { mal(new Error('No se pudo cargar el servicio de avisos. Revisa la conexión.')); };
+      document.head.appendChild(sc);
+    });
+  }
+  function mensajeria() {
+    var w = S.push && S.push.web;
+    if (!w) return Promise.reject(new Error('Los avisos no están configurados.'));
+    return cargarScript('https://www.gstatic.com/firebasejs/' + FB_VER + '/firebase-app-compat.js')
+      .then(function () { return cargarScript('https://www.gstatic.com/firebasejs/' + FB_VER + '/firebase-messaging-compat.js'); })
+      .then(function () {
+        if (!firebase.apps.length) firebase.initializeApp({ apiKey: w.apiKey, projectId: w.projectId, messagingSenderId: w.messagingSenderId, appId: w.appId });
+        return navigator.serviceWorker.ready;
+      }).then(function (reg) { return { m: firebase.messaging(), reg: reg }; });
+  }
+  function obtenerTokenPush() {
+    return mensajeria().then(function (x) { return x.m.getToken({ vapidKey: S.push.web.vapidKey, serviceWorkerRegistration: x.reg }); });
+  }
+  function tokenGuardado() { try { return localStorage.getItem('fichaje_push') || ''; } catch (e) { return ''; } }
+  function guardarToken(t) { try { if (t) localStorage.setItem('fichaje_push', t); else localStorage.removeItem('fichaje_push'); } catch (e) { /* */ } }
+  function estadoAvisos() {
+    if (!S.push || !S.push.activo) return 'off';
+    if (esIOS() && !instalada()) return 'instalar';
+    if (!pushSoportado()) return 'nosoporta';
+    if (Notification.permission === 'denied') return 'bloqueado';
+    if (Notification.permission === 'granted' && tokenGuardado()) return 'activo';
+    return 'pendiente';
+  }
+  function pintarAvisos() {
+    var e = estadoAvisos(), card = $('yo-avisos');
+    card.classList.toggle('hidden', e === 'off');
+    $('yo-horario').textContent = S.horarioHoy ? 'Tu horario de hoy: ' + (S.horarioHoy === 'libre' ? 'no trabajas' : S.horarioHoy.replace(/ /g, ' y ').replace(/-/g, '–')) : '';
+    var txt = {
+      activo: 'Activados en este dispositivo. Te avisaremos si se te olvida fichar a tu hora (nunca en vacaciones, bajas ni festivos).',
+      pendiente: 'Actívalos y te avisaremos en el móvil si se te olvida fichar la entrada, la comida o la salida.',
+      bloqueado: 'Has bloqueado las notificaciones de esta app. Actívalas en los ajustes del móvil (Notificaciones › esta app) y vuelve aquí.',
+      instalar: 'En iPhone los avisos solo funcionan con la app instalada: en Safari pulsa Compartir › «Añadir a pantalla de inicio» y ábrela desde el icono.',
+      nosoporta: 'Este navegador no admite avisos. En Android usa Chrome; en iPhone, instala la app en la pantalla de inicio.'
+    }[e] || '';
+    $('yo-avisos-txt').textContent = txt;
+    $('yo-avisos-on').classList.toggle('hidden', e !== 'pendiente');
+    $('yo-avisos-off').classList.toggle('hidden', e !== 'activo');
+    $('yo-avisos-prueba').classList.toggle('hidden', e !== 'activo');
+    var oculto = false; try { oculto = Number(localStorage.getItem('fichaje_push_no') || 0) > Date.now(); } catch (x) { /* */ }
+    $('aviso-push').innerHTML = (e === 'pendiente' || e === 'instalar') && !oculto
+      ? '<div class="aviso info"><b>Recordatorios para fichar.</b> ' + (e === 'instalar' ? 'Instala la app en la pantalla de inicio (Compartir › «Añadir a pantalla de inicio») para recibirlos.' : 'Te avisamos en el móvil si se te olvida fichar.') +
+        '<div class="acciones" style="margin-top:8px">' + (e === 'pendiente' ? '<button class="btn peq" id="ap-on">Activar avisos</button>' : '') + '<button class="btn sec peq" id="ap-no">Ahora no</button></div></div>' : '';
+    if ($('ap-on')) $('ap-on').addEventListener('click', activarAvisos);
+    if ($('ap-no')) $('ap-no').addEventListener('click', function () { try { localStorage.setItem('fichaje_push_no', Date.now() + 7 * 864e5); } catch (x) { /* */ } pintarAvisos(); });
+  }
+  function activarAvisos() {
+    if (!pushSoportado()) return toast('Este navegador no admite avisos.');
+    cargando(true, 'Activando avisos…');
+    Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') throw new Error(p === 'denied' ? 'Has bloqueado las notificaciones. Actívalas en los ajustes del móvil.' : 'No se han permitido las notificaciones.');
+      return obtenerTokenPush();
+    }).then(function (t) {
+      if (!t) throw new Error('No se pudo activar. Inténtalo de nuevo.');
+      return api({ action: 'registrarPush', push: t, desc: descripcionEquipo() }).then(function (r) { guardarToken(t); toast(r.mensaje); });
+    }).catch(function (e) { toast(e.message, 7000); }).finally(function () { cargando(false); pintarAvisos(); });
+  }
+  /** Al abrir la app: si los avisos están permitidos, comprueba que el servidor tiene el identificador al día. */
+  function refrescarAvisos() {
+    if (!S.push || !S.push.activo || !pushSoportado() || Notification.permission !== 'granted') return;
+    obtenerTokenPush().then(function (t) {
+      if (!t) return;
+      if (t !== tokenGuardado() || !S.push.dispositivos) return api({ action: 'registrarPush', push: t, desc: descripcionEquipo() }).then(function () { guardarToken(t); pintarAvisos(); });
+    }).catch(function () { /* silencioso */ });
+  }
+  $('yo-avisos-on').addEventListener('click', activarAvisos);
+  $('yo-avisos-prueba').addEventListener('click', function () {
+    cargando(true);
+    api({ action: 'probarPush' }).then(function (r) { toast(r.mensaje + ' Puede tardar unos segundos.', 6000); })
+      .catch(function (e) { toast(e.message, 7000); }).finally(function () { cargando(false); });
+  });
+  $('yo-avisos-off').addEventListener('click', function () {
+    if (!confirm('¿Desactivar los recordatorios en este dispositivo?')) return;
+    cargando(true);
+    var t = tokenGuardado();
+    api({ action: 'quitarPush', push: t }).then(function (r) {
+      guardarToken(''); toast(r.mensaje);
+      mensajeria().then(function (x) { return x.m.deleteToken(); }).catch(function () {});
+    }).catch(function (e) { toast(e.message); }).finally(function () { cargando(false); pintarAvisos(); });
+  });
+
+  // ================= TELETRABAJO / OBRA (empleado) =================
+  $('md-desde').value = hoyISO(); $('md-hasta').value = hoyISO();
+  $('md-desde').addEventListener('change', function () { if ($('md-hasta').value < $('md-desde').value) $('md-hasta').value = $('md-desde').value; });
+  function cargarModalidades() {
+    return apiCache({ action: 'misModalidades' }, function (r) {
+      $('md-lista').innerHTML = r.solicitudes.map(function (x) {
+        var puede = x.estado === 'PENDIENTE' || (x.estado === 'APROBADA' && x.desde > hoyISO());
+        return '<li><div><div class="t">' + esc(x.modalidadTxt) + ' · ' + esc(txtPeriodo(x.desde, x.hasta)) + '</div><div class="m">' + esc(x.motivo) +
+          (x.respuesta ? ' · ' + esc(x.respuesta) : '') + '</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="chip est-' + esc(x.estado) + '">' + esc(x.estadoTxt) + '</span>' +
+          (puede ? '<button class="btn sec peq" data-mdc="' + esc(x.id) + '">Cancelar</button>' : '') + '</div></li>';
+      }).join('') || '<li class="m">Ninguna todavía.</li>';
+      $('md-lista').querySelectorAll('[data-mdc]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm('¿Cancelar esta solicitud?')) return;
+          cargando(true);
+          api({ action: 'cancelarModalidad', id: b.dataset.mdc }).then(function (k) { toast(k.mensaje); cargarModalidades(); })
+            .catch(function (e) { toast(e.message); }).finally(function () { cargando(false); });
+        });
+      });
+    }).catch(function (e) { toast(e.message); });
+  }
+  $('md-enviar').addEventListener('click', function () {
+    var motivo = $('md-motivo').value.trim();
+    if (motivo.length < 3) return toast('Explica brevemente el motivo.');
+    cargando(true);
+    api({ action: 'solicitarModalidad', modalidad: $('md-tipo').value, desde: $('md-desde').value, hasta: $('md-hasta').value, motivo: motivo })
+      .then(function (r) { toast(r.mensaje, 6000); $('md-motivo').value = ''; cargarModalidades(); })
+      .catch(function (e) { toast(e.message, 6000); }).finally(function () { cargando(false); });
+  });
+
+  // ================= TELETRABAJO / OBRA (admin) =================
+  function cargarModalidadesAdmin() {
+    var activo = !S.modAdmin || S.modAdmin.modalidades !== false;
+    $('md-card').classList.toggle('hidden', !activo);
+    if (!activo) return;
+    apiCache({ action: 'adminModalidades' }, function (r0) {
+      var r = porEmpresa(r0, ['pendientes', 'proximas']);
+      S.nMod = r.pendientes.length; pintarBadge('adm-badge', (S.nVac || 0) + S.nMod);
+      $('md-pend').innerHTML = r.pendientes.map(function (x) {
+        return '<div class="fila-admin"><div class="cab"><b>' + esc(x.nombre) + '</b><span class="chip">' + esc(x.modalidadTxt) + '</span></div>' +
+          '<div class="det">' + esc(txtPeriodo(x.desde, x.hasta)) + '<br>«' + esc(x.motivo) + '»</div>' +
+          '<div class="acciones" style="margin-top:10px"><button class="btn peligro peq" data-mdn="' + esc(x.id) + '">Denegar</button><button class="btn peq" data-mda="' + esc(x.id) + '">Aprobar</button></div></div>';
+      }).join('') || '<p class="m">No hay solicitudes pendientes.</p>';
+      $('md-prox').innerHTML = r.proximas.map(function (x) {
+        return '<li><div><div class="t">' + esc(x.nombre) + ' · ' + esc(x.modalidadTxt) + '</div><div class="m">' + esc(txtPeriodo(x.desde, x.hasta)) + '</div></div>' +
+          '<button class="btn sec peq" data-mdq="' + esc(x.id) + '">Quitar</button></li>';
+      }).join('') || '<li class="m">Ninguno.</li>';
+      var resolver = function (id, aprobar) {
+        var txt = '';
+        if (!aprobar) { txt = prompt('Explica por qué no es posible (se le enviará por email):') || ''; if (txt.trim().length < 5) return toast('Escribe el motivo.'); }
+        cargando(true);
+        api({ action: 'adminResolverModalidad', id: id, aprobar: aprobar, respuesta: txt.trim() }).then(function (k) { toast(k.mensaje, 5000); cargarModalidadesAdmin(); })
+          .catch(function (e) { toast(e.message, 6000); }).finally(function () { cargando(false); });
+      };
+      $('md-pend').querySelectorAll('[data-mda]').forEach(function (b) { b.addEventListener('click', function () { resolver(b.dataset.mda, true); }); });
+      $('md-pend').querySelectorAll('[data-mdn]').forEach(function (b) { b.addEventListener('click', function () { resolver(b.dataset.mdn, false); }); });
+      $('md-prox').querySelectorAll('[data-mdq]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm('¿Quitar estos días? Volverá a tener que fichar en la oficina.')) return;
+          cargando(true);
+          api({ action: 'adminResolverModalidad', id: b.dataset.mdq, accion: 'quitar' }).then(function (k) { toast(k.mensaje); cargarModalidadesAdmin(); })
+            .catch(function (e) { toast(e.message); }).finally(function () { cargando(false); });
+        });
+      });
+    }).catch(function () {});
+  }
+  $('md-asignar').addEventListener('click', function () {
+    cargarEmpleados().then(function () {
+      var gente = S.empleados.filter(function (u) { return u.activo && u.perfil === 'Oficina' && deFiltro(u); });
+      if (!gente.length) return toast('No hay nadie con perfil Oficina.');
+      abrirModal('<h2>Asignar teletrabajo u obra</h2><p class="ayuda">Esos días podrán fichar fuera de la oficina sin tener que pedirlo.</p>' +
+        '<label for="ma-tipo">Qué</label><select id="ma-tipo"><option value="TELETRABAJO">Teletrabajo (sin ubicación)</option><option value="OBRA">Obra o trabajo fuera</option></select>' +
+        '<div class="fila2"><div><label for="ma-desde">Desde</label><input id="ma-desde" type="date" value="' + hoyISO() + '"></div><div><label for="ma-hasta">Hasta</label><input id="ma-hasta" type="date" value="' + hoyISO() + '"></div></div>' +
+        '<label for="ma-motivo">Motivo (opcional)</label><input id="ma-motivo" maxlength="300" placeholder="Ej.: obra de Altea">' +
+        '<label>Quién</label>' + gente.map(function (u, i) { return '<label class="opcion"><input type="checkbox" data-ma="' + i + '"><span>' + esc(u.nombre) + '</span></label>'; }).join('') +
+        '<div class="acciones"><button class="btn sec" id="ma-no">Cancelar</button><button class="btn" id="ma-ok">Asignar</button></div>');
+      $('ma-no').addEventListener('click', cerrarModal);
+      $('ma-ok').addEventListener('click', function () {
+        var emails = [].slice.call(document.querySelectorAll('[data-ma]:checked')).map(function (c) { return gente[Number(c.dataset.ma)].email; });
+        if (!emails.length) return toast('Elige al menos una persona.');
+        cargando(true);
+        api({ action: 'adminAsignarModalidad', modalidad: $('ma-tipo').value, desde: $('ma-desde').value, hasta: $('ma-hasta').value, motivo: $('ma-motivo').value.trim(), emails: emails })
+          .then(function (k) { cerrarModal(); toast(k.mensaje, 6000); cargarModalidadesAdmin(); })
+          .catch(function (e) { toast(e.message, 6000); }).finally(function () { cargando(false); });
+      });
+    });
+  });
+
+  // ================= HORARIOS (admin) =================
+  var DIAS_H = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+  function cargarHorarios() {
+    return api({ action: 'adminHorarios' }).then(function (r) { S.horarios = r.horarios; pintarHorarios(); return r.horarios; }).catch(function (e) { toast(e.message); return []; });
+  }
+  function horasTxt(h) { return h == null ? '' : String(Math.round(h * 100) / 100).replace('.', ',') + ' h/semana'; }
+  function pintarHorarios() {
+    $('hz-lista').innerHTML = (S.horarios || []).map(function (h, i) {
+      return '<li class="click" data-hz="' + i + '"><div><div class="t">' + esc(h.nombre) + '</div><div class="m">' + horasTxt(h.horas) + (h.verano ? ' · verano ' + horasTxt(h.horasVerano) : '') +
+        ' · ' + h.usados + (h.usados === 1 ? ' persona' : ' personas') + '</div></div><span class="m">Editar ›</span></li>';
+    }).join('') || '<li class="m">Aún no hay horarios.</li>';
+    $('hz-lista').querySelectorAll('[data-hz]').forEach(function (li) { li.addEventListener('click', function () { editarHorario(S.horarios[Number(li.dataset.hz)]); }); });
+  }
+  function minTramos(txt) {
+    var re = /(\d{1,2})(?:[:.h](\d{2}))?\s*(?:-|–|a)\s*(\d{1,2})(?:[:.h](\d{2}))?/g, m, t = 0;
+    while ((m = re.exec(String(txt || '')))) t += Math.max(0, (Number(m[3]) * 60 + Number(m[4] || 0)) - (Number(m[1]) * 60 + Number(m[2] || 0)));
+    return t;
+  }
+  function editarHorario(h) {
+    h = h || { nombre: '', dias: ['08:00-14:00 15:00-17:30', '08:00-14:00 15:00-17:30', '08:00-14:00 15:00-17:30', '08:00-14:00 15:00-17:30', '08:00-14:00', '', ''], verano: null };
+    var filas = function (pre, lista) {
+      return DIAS_H.map(function (d, i) { return '<div class="fila2" style="grid-template-columns:90px minmax(0,1fr);align-items:center;margin-top:6px"><span class="m">' + d + '</span>' +
+        '<input id="' + pre + i + '" value="' + esc((lista || [])[i] || '') + '" placeholder="libre" autocomplete="off"></div>'; }).join('');
+    };
+    abrirModal('<h2>' + (h.id ? 'Editar horario' : 'Nuevo horario') + '</h2>' +
+      '<p class="ayuda">Escribe los tramos de cada día, por ejemplo <b>08:00-14:00 15:00-17:30</b> (partido) o <b>08:00-16:00</b> (de golpe). Vacío = no trabaja ese día.</p>' +
+      '<label for="hz-nombre">Nombre</label><input id="hz-nombre" maxlength="60" value="' + esc(h.nombre) + '" placeholder="Ej.: Partido 40 h / Continuo hasta las 16 / Media jornada 20 h">' +
+      filas('hz-d', h.dias) + '<p class="m" id="hz-total" style="margin-top:8px"></p>' +
+      '<label class="opcion" style="margin-top:12px"><input type="checkbox" id="hz-ver"' + (h.verano ? ' checked' : '') + '><span>Tiene horario de verano distinto (fechas en «Horario»)</span></label>' +
+      '<div id="hz-ver-box" class="' + (h.verano ? '' : 'hidden') + '">' + filas('hz-v', h.verano || h.dias) + '<p class="m" id="hz-total-v" style="margin-top:8px"></p></div>' +
+      '<div class="acciones"><button class="btn sec" id="hz-no">Cancelar</button><button class="btn" id="hz-ok">Guardar</button></div>' +
+      (h.id ? '<button class="btn peligro" id="hz-borrar" style="margin-top:10px">Borrar horario</button>' : ''));
+    var total = function () {
+      var t = 0, v = 0;
+      for (var i = 0; i < 7; i++) { t += minTramos($('hz-d' + i).value); v += minTramos($('hz-v' + i).value); }
+      $('hz-total').textContent = 'Total: ' + horasTxt(t / 60);
+      $('hz-total-v').textContent = 'Total en verano: ' + horasTxt(v / 60);
+    };
+    document.querySelectorAll('#modal-hoja input[id^="hz-d"], #modal-hoja input[id^="hz-v"]').forEach(function (x) { x.addEventListener('input', total); });
+    total();
+    $('hz-ver').addEventListener('change', function () { $('hz-ver-box').classList.toggle('hidden', !$('hz-ver').checked); });
+    $('hz-no').addEventListener('click', cerrarModal);
+    $('hz-ok').addEventListener('click', function () {
+      var leer = function (pre) { var a = []; for (var i = 0; i < 7; i++) a.push($(pre + i).value.trim()); return a; };
+      cargando(true);
+      api({ action: 'adminGuardarHorario', id: h.id || '', nombre: $('hz-nombre').value.trim(), dias: leer('hz-d'), verano: $('hz-ver').checked ? leer('hz-v') : null })
+        .then(function (r) { cerrarModal(); toast(r.mensaje, 5000); cargarHorarios(); })
+        .catch(function (e) { toast(e.message, 7000); }).finally(function () { cargando(false); });
+    });
+    if ($('hz-borrar')) $('hz-borrar').addEventListener('click', function () {
+      if (!confirm('¿Borrar el horario «' + h.nombre + '»?')) return;
+      cargando(true);
+      api({ action: 'adminBorrarHorario', id: h.id }).then(function (r) { cerrarModal(); toast(r.mensaje); cargarHorarios(); })
+        .catch(function (e) { toast(e.message, 7000); }).finally(function () { cargando(false); });
+    });
+  }
+  $('hz-nuevo').addEventListener('click', function () { editarHorario(null); });
+
+  // ================= FIREBASE (admin) =================
+  function pintarFirebase(fb) {
+    fb = fb || {};
+    var w = fb.web || {};
+    $('fb-estado').innerHTML = fb.web && fb.cuenta
+      ? '<div class="aviso ok">Conectado al proyecto <b>' + esc(w.projectId) + '</b>.</div>'
+      : '<div class="aviso warn">Sin configurar: los avisos al móvil no funcionarán hasta completar la conexión.</div>';
+    $('fb-apikey').value = w.apiKey || ''; $('fb-project').value = w.projectId || ''; $('fb-sender').value = w.messagingSenderId || '';
+    $('fb-appid').value = w.appId || ''; $('fb-vapid').value = w.vapidKey || ''; $('fb-cuenta').value = '';
+    $('fb-cuenta').placeholder = fb.cuenta ? 'Guardada (' + fb.cuenta + '). Déjalo vacío para mantenerla.' : 'Pega aquí todo el contenido del archivo .json descargado.';
+    if (!(fb.web && fb.cuenta)) $('fb-det').open = true;
+  }
+  $('fb-guardar').addEventListener('click', function () {
+    cargando(true);
+    api({ action: 'adminGuardarFirebase', web: { apiKey: $('fb-apikey').value.trim(), projectId: $('fb-project').value.trim(), messagingSenderId: $('fb-sender').value.trim(),
+          appId: $('fb-appid').value.trim(), vapidKey: $('fb-vapid').value.trim() }, cuenta: $('fb-cuenta').value.trim() })
+      .then(function (r) { toast(r.mensaje, 6000); $('fb-cuenta').value = ''; cargarAjustes(); })
+      .catch(function (e) { toast(e.message, 9000); }).finally(function () { cargando(false); });
+  });
+
+  // ================= RELLENAR DÍAS CON EL HORARIO =================
+  $('u-rellenar').addEventListener('click', function () {
+    Promise.all([cargarEmpleados(), cargarHorarios()]).then(function () {
+      var conH = S.empleados.filter(function (u) { return u.activo && deFiltro(u) && u.idHorario; });
+      var sinH = S.empleados.filter(function (u) { return u.activo && deFiltro(u) && !u.idHorario; }).length;
+      if (!conH.length) return toast('Primero asigna un horario a cada persona (en su ficha).', 6000);
+      var ayer = new Date(Date.now() - 864e5).toISOString().slice(0, 10), ini = hoyISO().slice(0, 8) + '01';
+      abrirModal('<h2>Rellenar días pasados con su horario</h2>' +
+        '<p class="ayuda">Crea las horas de cada día según el horario de cada persona. No toca fines de semana libres, festivos, vacaciones, bajas ni días que ya tengan fichajes. Cada trabajador verá un aviso en la app para confirmar sus días: confirmados, salen firmados en su hoja de registro.</p>' +
+        '<div class="fila2"><div><label for="rl-desde">Desde</label><input id="rl-desde" type="date" value="' + (ini > ayer ? ayer : ini) + '"></div><div><label for="rl-hasta">Hasta (como mucho ayer)</label><input id="rl-hasta" type="date" value="' + ayer + '" max="' + ayer + '"></div></div>' +
+        '<label for="rl-motivo">Motivo (queda en el registro de correcciones)</label><input id="rl-motivo" maxlength="200" value="Días anteriores a empezar a usar la app, según su horario">' +
+        '<label>Quién</label><label class="opcion"><input type="checkbox" id="rl-todos" checked><span><b>Todos los que tienen horario (' + conH.length + ')</b></span></label>' +
+        conH.map(function (u, i) { return '<label class="opcion"><input type="checkbox" data-rl="' + i + '" checked><span>' + esc(u.nombre) + '</span></label>'; }).join('') +
+        (sinH ? '<p class="m">' + sinH + (sinH === 1 ? ' persona no tiene' : ' personas no tienen') + ' horario y no se rellenarán.</p>' : '') +
+        '<div class="acciones"><button class="btn sec" id="rl-no">Cancelar</button><button class="btn" id="rl-ok">Rellenar</button></div>');
+      $('rl-todos').addEventListener('change', function () { document.querySelectorAll('[data-rl]').forEach(function (c) { c.checked = $('rl-todos').checked; }); });
+      $('rl-no').addEventListener('click', cerrarModal);
+      $('rl-ok').addEventListener('click', function () {
+        var sel = [].slice.call(document.querySelectorAll('[data-rl]:checked')).map(function (c) { return conH[Number(c.dataset.rl)]; });
+        var desde = $('rl-desde').value, hasta = $('rl-hasta').value, motivo = $('rl-motivo').value.trim();
+        if (!sel.length) return toast('Elige al menos una persona.');
+        if (!desde || !hasta || hasta < desde) return toast('Revisa las fechas.');
+        if (!confirm('¿Rellenar del ' + fechaCorta(desde) + ' al ' + fechaCorta(hasta) + ' a ' + sel.length + (sel.length === 1 ? ' persona' : ' personas') + '?')) return;
+        cerrarModal();
+        var res = [], i = 0;
+        var siguiente = function () {
+          if (i >= sel.length) {
+            cargando(false);
+            var dias = res.reduce(function (t, x) { return t + (x.dias || 0); }, 0);
+            abrirModal('<h2>Días rellenados</h2><p class="ayuda">' + dias + ' días en total. Cada persona tiene que confirmarlos en la app; lo verás en Admin › Fichajes.</p><ul class="lista">' +
+              res.map(function (x) { return '<li><div><div class="t">' + esc(x.nombre) + '</div><div class="m">' + (x.error ? esc(x.error) :
+                (x.dias + ' días' + (x.saltados && (x.saltados.ausencia || x.saltados.yaFichado) ? ' · saltados: ' + (x.saltados.ausencia ? x.saltados.ausencia + ' con ausencia ' : '') + (x.saltados.yaFichado ? x.saltados.yaFichado + ' ya fichados' : '') : ''))) +
+                '</div></div></li>'; }).join('') + '</ul><div class="acciones"><button class="btn" id="rl-fin">Hecho</button></div>');
+            $('rl-fin').addEventListener('click', cerrarModal);
+            return;
+          }
+          var u = sel[i++];
+          cargando(true, 'Rellenando ' + i + ' de ' + sel.length + '…');
+          api({ action: 'adminRellenarHorario', email: u.email, desde: desde, hasta: hasta, motivo: motivo })
+            .then(function (r) { res.push(r); }).catch(function (e) { res.push({ nombre: u.nombre, error: e.message }); }).then(siguiente);
+        };
+        siguiente();
+      });
+    });
+  });
+
   function mostrarListaPins(r) {
     var url = location.href.split('#')[0].split('?')[0];
     var filas = [['Nombre', 'Email', 'Empresa', 'PIN']].concat(r.lista.map(function (x) { return [x.nombre, x.email, x.empresa, x.pin]; }));
@@ -709,6 +1019,9 @@
       '<div class="fila2"><div><label for="m-jornada">Horas por semana (contrato)</label><input id="m-jornada" type="number" inputmode="decimal" min="1" max="40" step="0.5" value="' + esc(u.jornadaSemanal || 40) + '"></div>' +
       '<div><label for="m-vac">Días de vacaciones/año</label><input id="m-vac" type="number" inputmode="numeric" min="0" max="60" value="' + esc(u.diasVacaciones == null ? '' : u.diasVacaciones) + '" placeholder="' + esc((S.ajustes && S.ajustes.config.VACACIONES_DIAS) || 22) + ' (general)"></div></div>' +
       '<div class="m" style="margin-top:4px">Con menos de 40 h, las horas previstas (y por tanto las extra) se calculan en proporción.</div>' +
+      '<label for="m-horario">Horario (para los recordatorios)</label><select id="m-horario"></select><div class="m" id="m-horario-info" style="margin-top:4px"></div>' +
+      (nuevo ? '' : '<div class="m" style="margin-top:6px">Avisos en el móvil: <b>' + (u.avisosMovil ? 'activados en ' + u.avisosMovil + (u.avisosMovil === 1 ? ' dispositivo' : ' dispositivos') : 'no activados') + '</b>' +
+        (u.avisosMovil ? ' · <a href="#" id="m-probar-aviso">enviar aviso de prueba</a>' : '') + '</div>') +
       '<div class="interruptor" style="margin-top:16px" id="m-fuera-fila"><div><h3>Puede fichar fuera de la oficina</h3><div class="m">Solo afecta al perfil Oficina.</div></div>' +
       '<input type="checkbox" id="m-fuera"' + (u.sinGeocerca ? ' checked' : '') + '></div>' +
       (nuevo ? '' : '<div id="m-equipo-fila" class="aviso info" style="margin-top:16px"></div>') +
@@ -742,11 +1055,29 @@
     var verFuera = function () { $('m-fuera-fila').classList.toggle('hidden', $('m-perfil').value !== 'Oficina'); pintarEquipo(); };
     $('m-perfil').addEventListener('change', verFuera); verFuera();
     $('m-cancelar').addEventListener('click', cerrarModal);
+    var pintarSelHorario = function () {
+      var hs = S.horarios || [];
+      $('m-horario').innerHTML = '<option value="">— Sin horario (avisos a las horas generales) —</option>' + hs.map(function (h) {
+        return '<option value="' + esc(h.id) + '"' + (h.id === u.idHorario ? ' selected' : '') + '>' + esc(h.nombre) + ' · ' + horasTxt(h.horas) + '</option>';
+      }).join('');
+      var info = function () {
+        var h = hs.filter(function (x) { return x.id === $('m-horario').value; })[0], j = Number($('m-jornada').value) || 40;
+        $('m-horario-info').innerHTML = !h ? (hs.length ? '' : 'Crea los horarios en Ajustes › Horarios.') :
+          (Math.abs(h.horas - j) > 0.01 ? '<span class="inc">Ojo: el horario suma ' + horasTxt(h.horas) + ' y su contrato es de ' + String(j).replace('.', ',') + ' h.</span>' : 'Coincide con su contrato.');
+      };
+      $('m-horario').onchange = info; $('m-jornada').oninput = info; info();
+    };
+    pintarSelHorario();
+    if (!S.horarios) cargarHorarios().then(pintarSelHorario);
+    if ($('m-probar-aviso')) $('m-probar-aviso').addEventListener('click', function (ev) {
+      ev.preventDefault(); cargando(true);
+      api({ action: 'adminProbarPush', email: u.email }).then(function (r) { toast(r.mensaje, 6000); }).catch(function (e) { toast(e.message, 6000); }).finally(function () { cargando(false); });
+    });
     $('m-guardar').addEventListener('click', function () {
       var datos = { nuevo: nuevo, email: $('m-email').value.trim(), nombre: $('m-nombre').value.trim(), nif: $('m-nif').value.trim(),
                     perfil: $('m-perfil').value, idSede: $('m-sede').value, activo: $('m-activo').checked,
                     puesto: $('m-puesto').value.trim(), sinGeocerca: $('m-fuera').checked, idEmpresa: $('m-empresa').value,
-                    jornadaSemanal: $('m-jornada').value, diasVacaciones: $('m-vac').value, naf: $('m-naf').value.trim() };
+                    jornadaSemanal: $('m-jornada').value, diasVacaciones: $('m-vac').value, naf: $('m-naf').value.trim(), idHorario: $('m-horario').value };
       cargando(true);
       api({ action: 'adminGuardarUsuario', usuario: datos }).then(function (r) {
         if (r.pin) mostrarPin(datos.nombre, datos.email, r.pin); else { cerrarModal(); toast(r.mensaje); }
@@ -1043,6 +1374,11 @@
       $('i-auto').checked = !!r.archivoAuto;
       $('s-geocerca').checked = r.config.GEOCERCA_ACTIVA !== false;
       $('s-recordatorios').checked = !!r.config.RECORDATORIOS;
+      $('s-push').checked = !!r.config.AVISOS_PUSH; $('s-margen').value = String(r.config.AVISO_MARGEN_MIN == null ? 10 : r.config.AVISO_MARGEN_MIN);
+      var at = r.config.AVISO_TIPOS || {};
+      $('s-av-ent').checked = at.entrada !== false; $('s-av-ic').checked = at.inicioComida !== false; $('s-av-fc').checked = at.finComida !== false; $('s-av-sal').checked = at.salida !== false;
+      $('s-mod-mod').checked = r.config.MODALIDADES_ACTIVAS !== false;
+      pintarFirebase(r.config.firebase); cargarHorarios();
       $('s-vac').value = r.config.VACACIONES_DIAS == null ? 22 : r.config.VACACIONES_DIAS;
       $('s-nominas').checked = !!r.config.NOMINAS_ACTIVAS;
       S.destinos = JSON.parse(JSON.stringify(r.config.avisosDestinos || [])); S.tiposAviso = r.config.tiposAviso || {};
@@ -1154,6 +1490,7 @@
     pintarSedes(sedes);
   });
   $('s-guardar').addEventListener('click', function () {
+    if ($('s-push').checked && !(S.ajustes && S.ajustes.config.firebase && S.ajustes.config.firebase.cuenta)) return toast('Para activar los avisos en el móvil, primero completa la «Conexión para los avisos (Firebase)».', 7000);
     var sedes = leerSedes();
     if (leerEmpresas().some(function (e) { return !e.nombre; })) return toast('Pon el nombre de todas las empresas.');
     var grandes = sedes.filter(function (s) { return s.radio > 300; });
@@ -1165,6 +1502,8 @@
     api({ action: 'adminGuardarAjustes', empresas: emps, config: { PRECISION_MAX_M: num($('s-prec').value),
           SESION_DIAS: num($('s-sesion').value), HORAS_MAX_JORNADA_ABIERTA: num($('s-hmax').value),
           GEOCERCA_ACTIVA: $('s-geocerca').checked, RECORDATORIOS: $('s-recordatorios').checked,
+          AVISOS_PUSH: $('s-push').checked, AVISO_MARGEN_MIN: num($('s-margen').value), MODALIDADES_ACTIVAS: $('s-mod-mod').checked,
+          AVISO_TIPOS: { entrada: $('s-av-ent').checked, inicioComida: $('s-av-ic').checked, finComida: $('s-av-fc').checked, salida: $('s-av-sal').checked },
           VACACIONES_DIAS: num($('s-vac').value), NOMINAS_ACTIVAS: $('s-nominas').checked, AVISOS_DESTINOS: S.destinos || undefined,
           VACACIONES_ACTIVAS: $('s-mod-vac').checked, HORAS_EXTRA_ACTIVAS: $('s-mod-he').checked, CORRECCIONES_ACTIVAS: $('s-mod-cor').checked,
           INCIDENCIAS_ACTIVAS: $('s-mod-inc').checked, ADMIN_MINUTOS: num($('s-admin-min').value),
@@ -1176,7 +1515,7 @@
           sedes: sedes, appUrl: location.href.split('#')[0].split('?')[0] })
       .then(function (r) {
         toast(r.mensaje); S.nominasActivas = $('s-nominas').checked;
-        var m = { vacaciones: $('s-mod-vac').checked, horasExtra: $('s-mod-he').checked, correcciones: $('s-mod-cor').checked, incidencias: $('s-mod-inc').checked };
+        var m = { vacaciones: $('s-mod-vac').checked, horasExtra: $('s-mod-he').checked, correcciones: $('s-mod-cor').checked, incidencias: $('s-mod-inc').checked, modalidades: $('s-mod-mod').checked };
         aplicarModulos(m); aplicarModulosAdmin(m); $('yo-nominas').classList.toggle('hidden', !S.nominasActivas); cargarAjustes(); })
       .catch(function (e) { toast(e.message, 7000); }).finally(function () { cargando(false); });
   });
@@ -1499,8 +1838,8 @@
   function abrirSolTab(t) {
     S.solTab = t;
     $('sol-tabs').querySelectorAll('button').forEach(function (x) { x.classList.toggle('activo', x.dataset.t === t); });
-    ['sol-vac', 'sol-he', 'sol-cor', 'sol-inc'].forEach(function (id) { $(id).classList.toggle('hidden', id !== t); });
-    if (t === 'sol-he') cargarHorasExtra(); else if (t === 'sol-cor') cargarCorrecciones(); else if (t === 'sol-inc') cargarIncidencias(); else cargarVacaciones();
+    ['sol-vac', 'sol-he', 'sol-cor', 'sol-mod', 'sol-inc'].forEach(function (id) { $(id).classList.toggle('hidden', id !== t); });
+    if (t === 'sol-he') cargarHorasExtra(); else if (t === 'sol-cor') cargarCorrecciones(); else if (t === 'sol-inc') cargarIncidencias(); else if (t === 'sol-mod') cargarModalidades(); else cargarVacaciones();
   }
   function hmTxt(min) { min = Math.round(min || 0); return Math.floor(min / 60) + 'h' + (min % 60 ? ' ' + ('0' + (min % 60)).slice(-2) + 'm' : ''); }
   function medidor(usado, limite) {
@@ -1799,9 +2138,9 @@
   });
   function pintarBadge(id, n) { var b = $(id); if (b) { b.textContent = n; b.classList.toggle('hidden', !n); } }
   function actualizarBadge(n) {
-    if (n !== undefined) return pintarBadge('adm-badge', n);
+    if (n !== undefined) { S.nVac = n; return pintarBadge('adm-badge', (S.nVac || 0) + (S.nMod || 0)); }
     apiCache({ action: 'adminBadges', empresa: S.filtro }, function (r) {
-      pintarBadge('adm-badge', r.vacaciones); pintarBadge('adm-badge-he', r.horasExtra);
+      S.nVac = r.vacaciones; S.nMod = r.modalidades || 0; pintarBadge('adm-badge', S.nVac + S.nMod); pintarBadge('adm-badge-he', r.horasExtra);
       S.nCoPend = r.correcciones; S.nCfRech = r.confirmaciones || 0; pintarBadgeCo(); pintarBadge('adm-badge-in', r.incidencias); pintarBadge('adm-badge-pe', r.equipos || 0); pintarBadge('adm-badge-al', r.alertas || 0);
       aplicarModulosAdmin(r.modulos);
     }).catch(function () {});
@@ -1809,7 +2148,8 @@
   /** Oculta en Admin los apartados desactivados. */
   function aplicarModulosAdmin(m) {
     if (!m) return;
-    var mapa = { 'p-vacaciones': m.vacaciones, 'p-extra': m.horasExtra, 'p-incidencias': m.incidencias };
+    var mapa = { 'p-vacaciones': m.vacaciones || m.modalidades, 'p-extra': m.horasExtra, 'p-incidencias': m.incidencias };
+    S.modAdmin = m;
     Object.keys(mapa).forEach(function (p) {
       var b = document.querySelector('#adm-seg button[data-p="' + p + '"]');
       if (b) b.classList.toggle('hidden', !mapa[p]);
@@ -1819,7 +2159,7 @@
   function aplicarModulos(m) {
     m = m || { vacaciones: true, horasExtra: true, correcciones: true, incidencias: true };
     S.modulos = m;
-    var tabs = { 'sol-vac': m.vacaciones, 'sol-he': m.horasExtra, 'sol-cor': m.correcciones, 'sol-inc': m.incidencias }, n = 0;
+    var tabs = { 'sol-vac': m.vacaciones, 'sol-he': m.horasExtra, 'sol-cor': m.correcciones, 'sol-mod': m.modalidades && S.usuario && S.usuario.perfilBase === 'Oficina', 'sol-inc': m.incidencias }, n = 0;
     Object.keys(tabs).forEach(function (t) {
       var b = $('sol-tabs').querySelector('[data-t="' + t + '"]'); b.classList.toggle('hidden', !tabs[t]); if (tabs[t]) n++;
     });
@@ -1831,6 +2171,9 @@
     var bp = $('b-pedir-corr'); if (bp) bp.classList.toggle('hidden', !m.correcciones);
   }
   function cargarSolicitudes() {
+    var mv = !S.modAdmin || S.modAdmin.vacaciones !== false;
+    ['vac-saldos-card'].forEach(function (id) { $(id).classList.toggle('hidden', !mv); });
+    cargarModalidadesAdmin();
     if (!$('v-pendientes').innerHTML) $('v-pendientes').innerHTML = '<p class="m">Cargando…</p>';
     return apiCache({ action: 'adminSolicitudes' }, function (r0) {
       var r = porEmpresa(r0, ['pendientes', 'resueltas', 'saldos']);

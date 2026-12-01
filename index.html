@@ -239,6 +239,8 @@
         <div class="estado" id="estado"></div>
         <div id="aviso-jornada"></div>
         <div id="aviso-confirmar"></div>
+        <div id="aviso-modalidad"></div>
+        <div id="aviso-push"></div>
         <div id="aviso-geo"></div>
         <button id="b-principal" class="fichar entrada" disabled>Fichar<br>Entrada<small id="b-principal-sub"></small></button>
         <button id="b-pausa" class="btn sec hidden"></button>
@@ -265,7 +267,27 @@
 
     <!-- VACACIONES (empleado) -->
     <section id="v-vacaciones" class="hidden">
-      <div class="pestanas" id="sol-tabs"><button data-t="sol-vac" class="activo">Vacaciones</button><button data-t="sol-he">Horas extra</button><button data-t="sol-cor">Corregir fichaje</button><button data-t="sol-inc">Incidencias</button></div>
+      <div class="pestanas" id="sol-tabs"><button data-t="sol-vac" class="activo">Vacaciones</button><button data-t="sol-he">Horas extra</button><button data-t="sol-cor">Corregir fichaje</button><button data-t="sol-mod">Teletrabajo / obra</button><button data-t="sol-inc">Incidencias</button></div>
+      <div id="sol-mod" class="hidden">
+        <div class="card">
+          <h2>Pedir teletrabajo u obra</h2>
+          <p class="ayuda">¿Un día vas a trabajar desde casa o fuera de la oficina? Pídelo aquí. Si se aprueba, ese día podrás fichar desde donde estés: en teletrabajo sin ubicación; en obra, sin tener que estar en la oficina.</p>
+          <label for="md-tipo">Qué necesitas</label>
+          <select id="md-tipo"><option value="TELETRABAJO">Teletrabajo (desde casa)</option><option value="OBRA">Obra o trabajo fuera de la oficina</option></select>
+          <div class="fila2">
+            <div><label for="md-desde">Desde</label><input id="md-desde" type="date"></div>
+            <div><label for="md-hasta">Hasta</label><input id="md-hasta" type="date"></div>
+          </div>
+          <label for="md-motivo">Motivo</label>
+          <input id="md-motivo" maxlength="300" placeholder="Ej.: visita a la obra de Altea / espero al técnico en casa">
+          <div style="height:14px"></div>
+          <button class="btn" id="md-enviar">Enviar solicitud</button>
+        </div>
+        <div class="card">
+          <h2>Mis solicitudes</h2>
+          <ul class="lista" id="md-lista"></ul>
+        </div>
+      </div>
       <div id="sol-inc" class="hidden">
         <div class="card">
           <h2>Comunicar una incidencia</h2>
@@ -437,6 +459,8 @@
             <input id="u-buscar" type="search" name="buscar-empleado" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly data-lpignore="true" placeholder="Buscar por nombre o email" style="margin-top:12px">
             <ul class="lista" id="u-lista" style="margin-top:6px"></ul>
             <button class="btn" id="u-accesos" style="margin-top:14px">Enviar accesos por email</button>
+            <button class="btn sec" id="u-rellenar" style="margin-top:10px">Rellenar días pasados con su horario</button>
+            <p class="m" style="margin-top:6px">Para los días anteriores a empezar a usar la app: crea las horas de cada día según su horario (sin tocar festivos, vacaciones ni días ya fichados). Cada trabajador lo confirma después en la app.</p>
             <p class="m" style="margin-top:6px">Manda a cada empleado un email con el enlace de la app, su usuario, un PIN nuevo y cómo instalarla en el móvil. Respeta la empresa elegida arriba. Tu PIN no cambia.</p>
             <button class="btn peligro" id="u-pin-todos" style="margin-top:14px">Nuevo PIN para todos</button>
             <p class="m" style="margin-top:6px">Genera un PIN de 6 cifras para cada empleado activo (de la empresa elegida arriba, o de todas). Tu PIN no cambia. Los PIN anteriores dejan de funcionar; si el PIN único de Coches está activado, también los antiguos de 4 cifras de Coches.</p>
@@ -540,7 +564,15 @@
             <h2>Solicitudes pendientes</h2>
             <div id="v-pendientes"></div>
           </div>
-          <div class="card">
+          <div class="card hidden" id="md-card">
+            <h2>Teletrabajo y obra</h2>
+            <p class="ayuda">El personal de oficina pide días para fichar fuera. Aprobados, ese día fichan sin estar en la oficina (teletrabajo, sin ubicación).</p>
+            <div id="md-pend"></div>
+            <h3 style="margin-top:14px">Próximos días aprobados</h3>
+            <ul class="lista" id="md-prox"></ul>
+            <button class="btn sec" id="md-asignar" style="margin-top:12px">Asignar días a alguien</button>
+          </div>
+          <div class="card" id="vac-saldos-card">
             <h2>Días de cada empleado · <span id="v-anio"></span></h2>
             <p class="ayuda">Quedan = días del año − aprobados (disfrutados o programados) − pendientes. Los no disfrutados caducan al acabar el año, salvo que los pases al siguiente. La base de cada uno se cambia en Personal.</p>
             <div id="v-sobras-aviso"></div>
@@ -646,6 +678,7 @@
             <div class="interruptor" style="margin-top:10px"><div><h3>Horas extra</h3><div class="m">Pedir permiso para hacer horas extra</div></div><input type="checkbox" id="s-mod-he"></div>
             <div class="interruptor" style="margin-top:10px"><div><h3>Corregir fichaje</h3><div class="m">Pedir que se añada un fichaje olvidado</div></div><input type="checkbox" id="s-mod-cor"></div>
             <div class="interruptor" style="margin-top:10px"><div><h3>Incidencias</h3><div class="m">Comunicar problemas de informática, oficina, vehículos…</div></div><input type="checkbox" id="s-mod-inc"></div>
+            <div class="interruptor" style="margin-top:10px"><div><h3>Teletrabajo u obra</h3><div class="m">El personal de oficina puede pedir días para fichar fuera de la oficina</div></div><input type="checkbox" id="s-mod-mod"></div>
             <p class="m" style="margin-top:10px">Las nóminas se activan más abajo, en «Vacaciones y nóminas».</p>
           </div>
           <div class="card">
@@ -718,16 +751,51 @@
             </div>
           </div>
           <div class="card">
-            <h2>Recordatorios por email</h2>
+            <h2>Recordatorios para fichar</h2>
             <div class="interruptor">
-              <div><h3>Avisar a quien olvide fichar</h3><div class="m">De lunes a viernes, excepto festivos y ausencias del calendario. A ti te llega un resumen.</div></div>
-              <input type="checkbox" id="s-recordatorios" aria-label="Recordatorios">
+              <div><h3>Avisar en el móvil a quien olvide fichar</h3><div class="m">Una notificación a la hora de su horario si no ha fichado. Nunca en vacaciones, bajas, permisos ni festivos del calendario. Cada aviso, una vez al día. Necesita la conexión con Firebase (abajo) y que cada uno pulse «Activar avisos» en «Yo».</div></div>
+              <input type="checkbox" id="s-push" aria-label="Avisos en el móvil">
             </div>
+            <label for="s-margen">Avisar pasados</label>
+            <select id="s-margen"><option value="5">5 minutos de su hora</option><option value="10">10 minutos de su hora</option><option value="15">15 minutos de su hora</option><option value="20">20 minutos de su hora</option><option value="30">30 minutos de su hora</option></select>
+            <label>Qué avisos</label>
+            <label class="opcion"><input type="checkbox" id="s-av-ent"><span>No ha fichado la entrada</span></label>
+            <label class="opcion"><input type="checkbox" id="s-av-ic"><span>No ha fichado la salida a comer (horario partido)</span></label>
+            <label class="opcion"><input type="checkbox" id="s-av-fc"><span>No ha fichado la vuelta de comer (horario partido)</span></label>
+            <label class="opcion"><input type="checkbox" id="s-av-sal"><span>No ha fichado la salida</span></label>
+            <div class="interruptor" style="margin-top:14px">
+              <div><h3>Si no tiene los avisos activados, por email</h3><div class="m">Solo entrada y salida. Desactivado: a quien no active los avisos no le llega nada.</div></div>
+              <input type="checkbox" id="s-recordatorios" aria-label="Recordatorios por email">
+            </div>
+            <h3 style="margin-top:16px">Quien no tiene horario asignado</h3>
+            <p class="m">Se le avisa de lunes a viernes a estas horas.</p>
             <label for="s-h-entrada">Aviso si no ha fichado la entrada a las</label><input id="s-h-entrada" type="time">
             <div class="fila2">
               <div><label for="s-h-salida">Aviso de salida (lunes a jueves)</label><input id="s-h-salida" type="time"></div>
               <div><label for="s-h-viernes">Aviso de salida (viernes)</label><input id="s-h-viernes" type="time"></div>
             </div>
+          </div>
+          <div class="card">
+            <h2>Horarios</h2>
+            <p class="ayuda">Crea un horario por cada forma de trabajar (partido de 40 h, continuo hasta las 16, media jornada de 20 h…) y asígnaselo a cada persona en Personal. Se usa para los recordatorios y para rellenar días.</p>
+            <ul class="lista" id="hz-lista"></ul>
+            <button class="btn sec" id="hz-nuevo" style="margin-top:10px">+ Nuevo horario</button>
+          </div>
+          <div class="card">
+            <h2>Conexión para los avisos (Firebase)</h2>
+            <div id="fb-estado"></div>
+            <details id="fb-det" style="margin-top:8px"><summary class="m" style="cursor:pointer">Configurar o cambiar la conexión</summary>
+              <p class="ayuda" style="margin-top:8px">Datos de tu proyecto gratuito de Firebase. Los cinco primeros son públicos; la clave de la cuenta de servicio se guarda solo en el servidor y nunca se vuelve a mostrar.</p>
+              <label for="fb-apikey">apiKey</label><input id="fb-apikey" autocomplete="off" spellcheck="false">
+              <div class="fila2"><div><label for="fb-project">projectId</label><input id="fb-project" autocomplete="off" spellcheck="false"></div>
+                <div><label for="fb-sender">messagingSenderId</label><input id="fb-sender" inputmode="numeric" autocomplete="off"></div></div>
+              <label for="fb-appid">appId</label><input id="fb-appid" autocomplete="off" spellcheck="false">
+              <label for="fb-vapid">Clave de web push (VAPID)</label><input id="fb-vapid" autocomplete="off" spellcheck="false">
+              <label for="fb-cuenta">Clave de la cuenta de servicio (contenido del archivo .json)</label>
+              <textarea id="fb-cuenta" autocomplete="off" spellcheck="false" placeholder="Pega aquí todo el contenido del archivo descargado. Déjalo vacío para mantener la que ya hay."></textarea>
+              <div style="height:10px"></div>
+              <button class="btn" id="fb-guardar">Guardar conexión</button>
+            </details>
           </div>
           <button class="btn" id="s-guardar">Guardar ajustes</button>
           <div class="card" style="margin-top:14px">
@@ -771,6 +839,16 @@
         <button class="btn sec" id="b-salir">Cerrar sesión en este móvil</button>
         <p class="m" id="yo-version" style="text-align:center;margin-top:12px"></p>
       </div>
+      <div class="card hidden" id="yo-avisos">
+        <h2>Recordatorios para fichar</h2>
+        <p class="ayuda" id="yo-avisos-txt"></p>
+        <p class="m" id="yo-horario"></p>
+        <div class="acciones">
+          <button class="btn sec hidden" id="yo-avisos-off">Desactivar</button>
+          <button class="btn sec hidden" id="yo-avisos-prueba">Probar</button>
+          <button class="btn hidden" id="yo-avisos-on">Activar avisos</button>
+        </div>
+      </div>
       <div class="card hidden" id="yo-nominas">
         <h2>Mis nóminas</h2>
         <ul class="lista" id="yo-nominas-lista"></ul>
@@ -809,7 +887,7 @@
   <div id="cargando" class="cargando hidden"><div class="spinner"></div><p id="cargando-txt"></p></div>
 
   <script src="config.js"></script>
-  <script src="geo.js?v=19"></script>
-  <script src="app.js?v=19"></script>
+  <script src="geo.js?v=20"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>

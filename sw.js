@@ -1,7 +1,7 @@
 /* Service worker: la "carcasa" de la app se sirve al instante desde la caché y se actualiza por detrás.
    Las llamadas a la API NUNCA se cachean: un fichaje siempre va al servidor en el momento. */
-var VERSION = 'fichaje-app-19';
-var CARCASA = ['./', './index.html', './app.js?v=19', './geo.js?v=19', './config.js', './manifest.webmanifest',
+var VERSION = 'fichaje-app-20';
+var CARCASA = ['./', './index.html', './app.js?v=20', './geo.js?v=20', './config.js', './manifest.webmanifest',
                './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
@@ -27,5 +27,25 @@ self.addEventListener('fetch', function (e) {
   e.respondWith(caches.match(clave).then(function (enCache) {
     if (enCache) { e.waitUntil(red.catch(function () {})); return enCache; } // al instante; la red actualiza para la próxima vez
     return red.catch(function () { return caches.match('./index.html'); });
+  }));
+});
+
+/* Recordatorios de fichaje (notificaciones enviadas por el servidor a través de Firebase) */
+self.addEventListener('push', function (e) {
+  var j = {};
+  try { j = e.data ? e.data.json() : {}; } catch (x) { j = { data: { cuerpo: e.data ? e.data.text() : '' } }; }
+  var d = j.data || (j.notification ? { titulo: j.notification.title, cuerpo: j.notification.body } : j);
+  e.waitUntil(self.registration.showNotification(d.titulo || 'Fichaje', {
+    body: d.cuerpo || '', icon: './icon-192.png', badge: './icon-192.png', tag: d.etiqueta || 'fichaje', renotify: true,
+    data: { url: d.url || './' }
+  }));
+});
+
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var destino = (e.notification.data && e.notification.data.url) || './';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (lista) {
+    for (var i = 0; i < lista.length; i++) if ('focus' in lista[i]) return lista[i].focus();
+    return self.clients.openWindow(destino);
   }));
 });
