@@ -209,11 +209,15 @@
   var COCHES_URL = CFG.COCHES_URL || 'https://arquiforma.github.io/RESERVAR-COCHES/';
   function abrirCoches(seccion) {
     var f = $('coches-frame');
+    // Coches lee la sesión de Fichaje de este navegador: se la dejamos al día antes de abrirla
+    if (S.token) guardarToken(S.token);
+    if (f && f.dataset.sesion !== String(S.token || '')) { f.remove(); f = null; } // otra persona o sesión renovada: se recarga
     if (!f) {
       f = document.createElement('iframe');
       f.id = 'coches-frame'; f.title = 'Coches';
       f.setAttribute('allow', 'camera; geolocation');
       f.src = COCHES_URL + '?embebida=1#' + (seccion || 'llaves');
+      f.dataset.sesion = String(S.token || '');
       document.body.appendChild(f);
     } else if (seccion) {
       try { f.contentWindow.location.hash = seccion; } catch (e) { f.src = COCHES_URL + '?embebida=1#' + seccion; }
@@ -244,6 +248,7 @@
     limpiarCache();
     S.provisional = false;
     S.token = null; S.adminToken = null; pararGps();
+    var cf = $('coches-frame'); if (cf) cf.remove();
     var cf = $('coches-frame'); if (cf) cf.remove();
     $('nav').classList.add('hidden'); $('h-perfil').classList.add('hidden');
     $('h-titulo').textContent = 'Fichaje'; $('h-sub').textContent = CFG.EMPRESA || 'Registro de jornada';
@@ -694,7 +699,7 @@
     return mensajeria().then(function (x) { return x.m.getToken({ vapidKey: S.push.web.vapidKey, serviceWorkerRegistration: x.reg }); });
   }
   function tokenGuardado() { try { return localStorage.getItem('fichaje_push') || ''; } catch (e) { return ''; } }
-  function guardarToken(t) { try { if (t) localStorage.setItem('fichaje_push', t); else localStorage.removeItem('fichaje_push'); } catch (e) { /* */ } }
+  function guardarTokenPush(t) { try { if (t) localStorage.setItem('fichaje_push', t); else localStorage.removeItem('fichaje_push'); } catch (e) { /* */ } }
   function estadoAvisos() {
     if (!S.push || !S.push.activo) return 'off';
     if (esIOS() && !instalada()) return 'instalar';
@@ -733,7 +738,7 @@
       return obtenerTokenPush();
     }).then(function (t) {
       if (!t) throw new Error('No se pudo activar. Inténtalo de nuevo.');
-      return api({ action: 'registrarPush', push: t, desc: descripcionEquipo() }).then(function (r) { guardarToken(t); toast(r.mensaje); });
+      return api({ action: 'registrarPush', push: t, desc: descripcionEquipo() }).then(function (r) { guardarTokenPush(t); toast(r.mensaje); });
     }).catch(function (e) { toast(e.message, 7000); }).finally(function () { cargando(false); pintarAvisos(); });
   }
   /** Al abrir la app: si los avisos están permitidos, comprueba que el servidor tiene el identificador al día. */
@@ -741,7 +746,7 @@
     if (!S.push || !S.push.activo || !pushSoportado() || Notification.permission !== 'granted') return;
     obtenerTokenPush().then(function (t) {
       if (!t) return;
-      if (t !== tokenGuardado() || !S.push.dispositivos) return api({ action: 'registrarPush', push: t, desc: descripcionEquipo() }).then(function () { guardarToken(t); pintarAvisos(); });
+      if (t !== tokenGuardado() || !S.push.dispositivos) return api({ action: 'registrarPush', push: t, desc: descripcionEquipo() }).then(function () { guardarTokenPush(t); pintarAvisos(); });
     }).catch(function () { /* silencioso */ });
   }
   $('yo-avisos-on').addEventListener('click', activarAvisos);
@@ -755,7 +760,7 @@
     cargando(true);
     var t = tokenGuardado();
     api({ action: 'quitarPush', push: t }).then(function (r) {
-      guardarToken(''); toast(r.mensaje);
+      guardarTokenPush(''); toast(r.mensaje);
       mensajeria().then(function (x) { return x.m.deleteToken(); }).catch(function () {});
     }).catch(function (e) { toast(e.message); }).finally(function () { cargando(false); pintarAvisos(); });
   });
