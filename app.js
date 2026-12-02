@@ -1532,7 +1532,19 @@
     $('k-unico').checked = !!r.unico;
     $('nav-coches').classList.toggle('hidden', !r.unico);
     $('k-estado').innerHTML = '<div class="aviso ' + (r.conectado ? 'ok' : 'warn') + '">' + esc(r.mensaje) + '</div>' +
-      (r.faltan && r.faltan.length ? '<p class="m">No están en Coches: ' + esc(r.faltan.join(', ')) + '</p>' : '');
+      (r.enlaces ? '<h3 style="margin-top:14px">Nombres en Coches</h3><p class="m">Cada persona tiene que estar enlazada con su nombre en Coches para que la reconozca. Los que no se reconocen solos («Juanma» ↔ «Juan Manuel…»), enlázalos aquí.</p>' +
+        '<ul class="lista">' + r.enlaces.slice().sort(function (a, b) { return (a.coches ? 1 : 0) - (b.coches ? 1 : 0) || a.nombre.localeCompare(b.nombre, 'es'); }).map(function (e) {
+          return '<li><div style="flex:1;min-width:0"><div class="t">' + esc(e.nombre) + (e.coches ? '' : ' <span class="chip est-PENDIENTE">' + (e.duda ? 'dudoso' : 'sin enlazar') + '</span>') + '</div></div>' +
+            '<select data-kc="' + esc(e.email) + '" style="max-width:48%"><option value="">— Sin enlazar —</option>' + (r.listaCoches || []).map(function (n) {
+              return '<option value="' + esc(n) + '"' + (n === e.coches ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></li>';
+        }).join('') + '</ul>' : '');
+    $('k-estado').querySelectorAll('[data-kc]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        cargando(true);
+        api({ action: 'adminEnlazarCoches', email: sel.dataset.kc, nombreCoches: sel.value }).then(function (k) { toast(k.mensaje, 5000); pintarCoches(k); })
+          .catch(function (e) { toast(e.message, 6000); cargarCoches(); }).finally(function () { cargando(false); });
+      });
+    });
   }
   function cargarCoches() {
     $('k-estado').innerHTML = '<p class="m">Comprobando conexión…</p>';
