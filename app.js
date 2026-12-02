@@ -116,7 +116,7 @@
     var nav = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'navegador';
     return so + ' · ' + nav;
   }
-  var APP_V = 20;
+  var APP_V = 21;
   /** Botón de pausa: almuerzo antes de las 13:00 (si está activado en Ajustes) o comida desde las 13:00. */
   function pintarPausa() {
     var bp = $('b-pausa'); if (!bp) return;
@@ -197,7 +197,7 @@
     document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('activo', b.dataset.v === vista); });
     if (vista === 'v-historial') cargarHistorial();
     if (vista === 'v-vacaciones') abrirSolTab(S.solTab || 'sol-vac');
-    if (vista === 'v-ajustes') cargarMisNominas();
+    if (vista === 'v-ajustes') { cargarMisNominas(); cargarMisAvisos(); }
     if (vista === 'v-admin') {
       if (S.adminToken) { if ($('adm-contenido').classList.contains('hidden')) abrirAdminUI(); else abrirPanel(S.panelActual || 'p-hoy'); }
       else setTimeout(function () { $('adm-pin').focus(); }, 50);
@@ -287,6 +287,7 @@
       S.usuario = r.usuario; S.sede = r.sede; S.precisionMax = r.precisionMax;
       compartirSesion();
       if (!provisional) S.offset = new Date(r.horaServidor).getTime() - Date.now();
+      S.almuerzo = r.almuerzo !== false; // antes de pintar los botones: si el almuerzo está desactivado no se ofrece
       aplicarEstado(r.estado, r.permitidos, r.ultimo);
       $('h-titulo').textContent = r.usuario.nombre;
       $('h-sub').textContent = r.empresa || CFG.EMPRESA || '';
@@ -977,6 +978,79 @@
     });
   });
 
+
+  // ================= CANALES DE LOS AVISOS =================
+  function opcionesCanal(sel, conEmpresa, txtEmpresa) {
+    var c = S.canales || {};
+    return (conEmpresa ? '<option value="">Por defecto (' + esc(String(txtEmpresa).replace(/ \(.*\)$/, '')) + ')</option>' : '') +
+      Object.keys(c).map(function (k) { return '<option value="' + k + '"' + (k === sel ? ' selected' : '') + '>' + esc(c[k]) + '</option>'; }).join('');
+  }
+  function pintarCanalesEmpresa(eventos, valores) {
+    $('s-canales').innerHTML = eventos.map(function (e) {
+      return '<div class="canal-fila"><span>' + esc(e.nombre) + '</span><select data-canal="' + esc(e.clave) + '">' + opcionesCanal(valores[e.clave], false) + '</select></div>';
+    }).join('');
+  }
+  function leerCanalesEmpresa() {
+    var r = {}; document.querySelectorAll('[data-canal]').forEach(function (x) { r[x.dataset.canal] = x.value; }); return r;
+  }
+  function cargarMisAvisos() {
+    api({ action: 'misAvisos' }).then(function (r) {
+      S.canales = r.canales;
+      $('yo-misavisos').classList.remove('hidden');
+      $('ma-lista').innerHTML = (r.movil ? '' : '<p class="m">Los avisos al móvil aún no están activos en la empresa: de momento solo llegan los de email.</p>') +
+        r.tipos.map(function (t) {
+          return '<div class="canal-fila"><span>' + esc(t.nombre) + '</span><select data-mio="' + esc(t.clave) + '">' + opcionesCanal(t.mio, true, r.canales[t.empresa] || '') + '</select></div>';
+        }).join('');
+    }).catch(function () { $('yo-misavisos').classList.add('hidden'); });
+  }
+  $('ma-guardar').addEventListener('click', function () {
+    var av = {}; document.querySelectorAll('[data-mio]').forEach(function (x) { if (x.value) av[x.dataset.mio] = x.value; });
+    cargando(true);
+    api({ action: 'guardarMisAvisos', avisos: av }).then(function (r) { toast(r.mensaje); }).catch(function (e) { toast(e.message); }).finally(function () { cargando(false); });
+  });
+
+  // ================= MI CALENDARIO (Vacaciones) =================
+  S.mcMes = hoyISO().slice(0, 7);
+  function cargarMiCalendario() {
+    var mes = S.mcMes;
+    var tt = new Date(mes + '-15T12:00:00').toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+    $('mc-titulo').textContent = tt.charAt(0).toUpperCase() + tt.slice(1);
+    return apiCache({ action: 'miCalendario', mes: mes }, function (r) { if (r.mes === S.mcMes) pintarMiCalendario(r); }).catch(function (e) { toast(e.message); });
+  }
+  function pintarMiCalendario(r) {
+    var y = Number(r.mes.slice(0, 4)), m = Number(r.mes.slice(5, 7));
+    var dias = new Date(y, m, 0).getDate(), primero = (new Date(y, m - 1, 1).getDay() + 6) % 7, hoy = hoyISO();
+    var html = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(function (d) { return '<div class="dow">' + d + '</div>'; }).join('');
+    for (var i = 0; i < primero; i++) html += '<div class="dia vacio"></div>';
+    for (var d = 1; d <= dias; d++) {
+      var f = r.mes + '-' + ('0' + d).slice(-2), dow = (primero + d - 1) % 7, lista = r.dias[f] || [];
+      var festivo = lista.some(function (e) { return e.tipo === 'FESTIVO'; });
+      var CORTO = { FESTIVO: 'Fest.', VACACIONES: 'Vac.', PEND_VAC: 'Ped.', BAJA: 'Baja', ASUNTOS_PROPIOS: 'A. P.', PERMISO: 'Perm.', MOD_TELETRABAJO: 'Tele', MOD_OBRA: 'Obra', PEND_MOD: 'Ped.' };
+      var ets = lista.slice(0, 2).map(function (e) {
+        var cls = e.tipo.indexOf('MOD_') === 0 ? 'MOD' : e.tipo;
+        return '<span class="et t-' + esc(cls) + '" title="' + esc(e.texto) + '">' + esc(CORTO[e.tipo] || e.texto) + '</span>';
+      }).join('');
+      if (!lista.length && r.trabajados[f]) ets = '<span class="et t-TRAB">' + Math.floor(r.trabajados[f] / 60) + ':' + ('0' + r.trabajados[f] % 60).slice(-2) + '</span>';
+      html += '<button class="dia' + (dow >= 5 ? ' finde' : '') + (festivo ? ' festivo' : '') + (f === hoy ? ' hoy' : '') + '" data-mc="' + f + '"><span class="num">' + d + '</span>' + ets + '</button>';
+    }
+    $('mc-grid').innerHTML = html;
+    $('mc-grid').querySelectorAll('[data-mc]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var f = b.dataset.mc, lista = r.dias[f] || [];
+        var t = new Date(f + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+        abrirModal('<h2 style="text-transform:capitalize">' + esc(t) + '</h2>' +
+          (lista.length ? '<ul class="lista">' + lista.map(function (e) {
+            var cls = e.tipo.indexOf('MOD_') === 0 ? 'MOD' : e.tipo;
+            return '<li><div><span class="et t-' + esc(cls) + '" style="font-size:12px;padding:3px 8px;border-radius:999px;color:#fff">' + esc(e.texto) + '</span>' + (e.nota ? '<div class="m" style="margin-top:4px">' + esc(e.nota) + '</div>' : '') + '</div></li>';
+          }).join('') + '</ul>' : '<p class="ayuda">' + (r.trabajados[f] ? 'Trabajado: ' + Math.floor(r.trabajados[f] / 60) + ' h ' + ('0' + r.trabajados[f] % 60).slice(-2) + ' min.' : 'Nada marcado este día.') + '</p>') +
+          '<div class="acciones"><button class="btn" id="mc-ok">Cerrar</button></div>');
+        $('mc-ok').addEventListener('click', cerrarModal);
+      });
+    });
+  }
+  $('mc-ant').addEventListener('click', function () { S.mcMes = moverMes(S.mcMes, -1); cargarMiCalendario(); });
+  $('mc-sig').addEventListener('click', function () { S.mcMes = moverMes(S.mcMes, 1); cargarMiCalendario(); });
+
   function mostrarListaPins(r) {
     var url = location.href.split('#')[0].split('?')[0];
     var filas = [['Nombre', 'Email', 'Empresa', 'PIN']].concat(r.lista.map(function (x) { return [x.nombre, x.email, x.empresa, x.pin]; }));
@@ -1384,7 +1458,7 @@
       $('s-prec').value = r.config.PRECISION_MAX_M; $('s-sesion').value = r.config.SESION_DIAS; $('s-hmax').value = r.config.HORAS_MAX_JORNADA_ABIERTA;
       $('i-auto').checked = !!r.archivoAuto;
       $('s-geocerca').checked = r.config.GEOCERCA_ACTIVA !== false;
-      $('s-recordatorios').checked = !!r.config.RECORDATORIOS;
+      S.canales = r.config.canales || {}; pintarCanalesEmpresa(r.config.eventosEmpleado || [], r.config.AVISOS_EMPLEADO || {});
       $('s-push').checked = !!r.config.AVISOS_PUSH; $('s-margen').value = String(r.config.AVISO_MARGEN_MIN == null ? 10 : r.config.AVISO_MARGEN_MIN);
       var at = r.config.AVISO_TIPOS || {};
       $('s-av-ent').checked = at.entrada !== false; $('s-av-ic').checked = at.inicioComida !== false; $('s-av-fc').checked = at.finComida !== false; $('s-av-sal').checked = at.salida !== false;
@@ -1512,7 +1586,7 @@
     if (emps.some(function (e) { return !e.nombre; })) return toast('Pon el nombre de todas las empresas.');
     api({ action: 'adminGuardarAjustes', empresas: emps, config: { PRECISION_MAX_M: num($('s-prec').value),
           SESION_DIAS: num($('s-sesion').value), HORAS_MAX_JORNADA_ABIERTA: num($('s-hmax').value),
-          GEOCERCA_ACTIVA: $('s-geocerca').checked, RECORDATORIOS: $('s-recordatorios').checked,
+          GEOCERCA_ACTIVA: $('s-geocerca').checked, AVISOS_EMPLEADO: leerCanalesEmpresa(),
           AVISOS_PUSH: $('s-push').checked, AVISO_MARGEN_MIN: num($('s-margen').value), MODALIDADES_ACTIVAS: $('s-mod-mod').checked,
           AVISO_TIPOS: { entrada: $('s-av-ent').checked, inicioComida: $('s-av-ic').checked, finComida: $('s-av-fc').checked, salida: $('s-av-sal').checked },
           VACACIONES_DIAS: num($('s-vac').value), NOMINAS_ACTIVAS: $('s-nominas').checked, AVISOS_DESTINOS: S.destinos || undefined,
@@ -1811,6 +1885,7 @@
   // =================================================================
   function txtPeriodo(a, b) { return a === b ? fechaCorta(a) : fechaCorta(a) + ' – ' + fechaCorta(b); }
   function cargarVacaciones() {
+    cargarMiCalendario();
     apiCache({ action: 'misVacaciones' }, function (r) {
       var s = r.saldo;
       $('vac-disp').textContent = s.disponibles;

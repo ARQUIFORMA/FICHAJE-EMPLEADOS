@@ -133,6 +133,10 @@
     .cal .et { font-size: 10px; line-height: 1.2; padding: 1px 4px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; }
     .t-FESTIVO { background: #b42318; } .t-VACACIONES { background: #15803d; } .t-BAJA { background: #7c3aed; }
     .t-ASUNTOS_PROPIOS { background: #c2410c; } .t-PERMISO { background: #1d5fa7; }
+    .t-PEND_VAC { background: #86efac; color: #14532d !important; } .t-MOD, .t-MOD_TELETRABAJO, .t-MOD_OBRA { background: #0e7490; } .t-PEND_MOD { background: #a5f3fc; color: #164e63 !important; }
+    .t-TRAB { background: #475569; }
+    .canal-fila { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.15fr); gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+    .canal-fila:last-child { border-bottom: 0; } .canal-fila select { margin: 0; }
     .leyenda { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
     .leyenda span { font-size: 12px; color: #fff; padding: 3px 9px; border-radius: 999px; }
     .tipos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
@@ -357,6 +361,14 @@
         </div>
       </div>
       <div id="sol-vac">
+      <div class="card">
+        <div class="cal-nav"><button id="mc-ant" aria-label="Mes anterior">‹</button><h2 id="mc-titulo" style="text-transform:none"></h2><button id="mc-sig" aria-label="Mes siguiente">›</button></div>
+        <div class="cal" id="mc-grid"></div>
+        <div class="leyenda">
+          <span class="t-FESTIVO">Festivo</span><span class="t-VACACIONES">Vacaciones</span><span class="t-PEND_VAC">Pedidas</span><span class="t-BAJA">Baja</span>
+          <span class="t-ASUNTOS_PROPIOS">Asuntos propios</span><span class="t-PERMISO">Permiso</span><span class="t-MOD">Teletrabajo / obra</span><span class="t-TRAB">Horas trabajadas</span>
+        </div>
+      </div>
       <div class="card">
         <div class="saldo"><b id="vac-disp">–</b><span id="vac-disp-txt">días de vacaciones disponibles</span></div>
         <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin:14px 0 0" id="vac-kpis"></div>
@@ -763,17 +775,12 @@
             <label class="opcion"><input type="checkbox" id="s-av-ic"><span>No ha fichado la salida a comer (horario partido)</span></label>
             <label class="opcion"><input type="checkbox" id="s-av-fc"><span>No ha fichado la vuelta de comer (horario partido)</span></label>
             <label class="opcion"><input type="checkbox" id="s-av-sal"><span>No ha fichado la salida</span></label>
-            <div class="interruptor" style="margin-top:14px">
-              <div><h3>Si no tiene los avisos activados, por email</h3><div class="m">Solo entrada y salida. Desactivado: a quien no active los avisos no le llega nada. A quien aún no ha entrado nunca en la app no se le avisa de ninguna forma.</div></div>
-              <input type="checkbox" id="s-recordatorios" aria-label="Recordatorios por email">
-            </div>
-            <h3 style="margin-top:16px">Quien no tiene horario asignado</h3>
-            <p class="m">Se le avisa de lunes a viernes a estas horas.</p>
-            <label for="s-h-entrada">Aviso si no ha fichado la entrada a las</label><input id="s-h-entrada" type="time">
-            <div class="fila2">
-              <div><label for="s-h-salida">Aviso de salida (lunes a jueves)</label><input id="s-h-salida" type="time"></div>
-              <div><label for="s-h-viernes">Aviso de salida (viernes)</label><input id="s-h-viernes" type="time"></div>
-            </div>
+
+          </div>
+          <div class="card">
+            <h2>Avisos a los empleados</h2>
+            <p class="ayuda">Por dónde le llega a cada empleado cada aviso. Es lo que tendrán por defecto; cada uno puede cambiar los suyos en «Yo › Mis avisos». «Móvil o email»: al móvil si tiene los avisos activados y, si no, por email. Los recordatorios por email solo son de entrada y salida.</p>
+            <div id="s-canales"></div>
           </div>
           <div class="card">
             <h2>Horarios</h2>
@@ -849,6 +856,12 @@
           <button class="btn hidden" id="yo-avisos-on">Activar avisos</button>
         </div>
       </div>
+      <div class="card hidden" id="yo-misavisos">
+        <h2>Mis avisos</h2>
+        <p class="ayuda">Elige por dónde quieres que te llegue cada cosa. «Por defecto» usa lo que haya decidido administración. «Móvil o email»: al móvil si tienes los avisos activados y, si no, por email.</p>
+        <div id="ma-lista"></div>
+        <button class="btn" id="ma-guardar" style="margin-top:12px">Guardar mis avisos</button>
+      </div>
       <div class="card hidden" id="yo-nominas">
         <h2>Mis nóminas</h2>
         <ul class="lista" id="yo-nominas-lista"></ul>
@@ -887,7 +900,7 @@
   <div id="cargando" class="cargando hidden"><div class="spinner"></div><p id="cargando-txt"></p></div>
 
   <script src="config.js"></script>
-  <script src="geo.js?v=20b"></script>
-  <script src="app.js?v=20b"></script>
+  <script src="geo.js?v=21"></script>
+  <script src="app.js?v=21"></script>
 </body>
 </html>
