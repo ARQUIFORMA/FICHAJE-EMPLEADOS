@@ -779,13 +779,14 @@
           </div>
           <div class="card">
             <h2>Avisos a los empleados</h2>
-            <p class="ayuda">Por dónde le llega a cada empleado cada aviso. Es lo que tendrán por defecto; cada uno puede cambiar los suyos en «Yo › Mis avisos». «Móvil o email»: al móvil si tiene los avisos activados y, si no, por email. Los recordatorios por email solo son de entrada y salida.</p>
+            <p class="ayuda">Por dónde le llega a cada empleado cada aviso. Se aplica a todos los empleados. «Móvil o email»: al móvil si tiene los avisos activados y, si no, por email. Los recordatorios por email solo son de entrada y salida.</p>
             <div id="s-canales"></div>
           </div>
           <div class="card">
             <h2>Horarios</h2>
             <p class="ayuda">Crea un horario por cada forma de trabajar (partido de 40 h, continuo hasta las 16, media jornada de 20 h…) y asígnaselo a cada persona en Personal. Se usa para los recordatorios y para rellenar días.</p>
             <ul class="lista" id="hz-lista"></ul>
+            <label class="opcion" style="margin-top:10px"><input type="checkbox" id="s-hz-edita"><span>Cada empleado puede elegir o cambiar su horario en «Yo» (si no, solo tú desde Personal)</span></label>
             <button class="btn sec" id="hz-nuevo" style="margin-top:10px">+ Nuevo horario</button>
           </div>
           <div class="card">
@@ -856,11 +857,15 @@
           <button class="btn hidden" id="yo-avisos-on">Activar avisos</button>
         </div>
       </div>
-      <div class="card hidden" id="yo-misavisos">
-        <h2>Mis avisos</h2>
-        <p class="ayuda">Elige por dónde quieres que te llegue cada cosa. «Por defecto» usa lo que haya decidido administración. «Móvil o email»: al móvil si tienes los avisos activados y, si no, por email.</p>
-        <div id="ma-lista"></div>
-        <button class="btn" id="ma-guardar" style="margin-top:12px">Guardar mis avisos</button>
+      <div class="card hidden" id="yo-horario-card">
+        <h2>Mi horario</h2>
+        <p class="ayuda" id="mh-ayuda">Tu horario de trabajo. Se usa para avisarte de fichar a tu hora.</p>
+        <label for="mh-sel">Horario</label>
+        <select id="mh-sel"></select>
+        <div id="mh-propio" class="hidden"></div>
+        <p class="m" id="mh-total" style="margin-top:6px"></p>
+        <label class="opcion" id="mh-aviso-box" style="margin-top:12px"><input type="checkbox" id="mh-aviso"><span><b>Avisarme justo a la hora de fichar</b><br><span class="m" id="mh-aviso-txt"></span></span></label>
+        <button class="btn" id="mh-guardar" style="margin-top:12px">Guardar mi horario</button>
       </div>
       <div class="card hidden" id="yo-nominas">
         <h2>Mis nóminas</h2>
@@ -900,7 +905,7 @@
   <div id="cargando" class="cargando hidden"><div class="spinner"></div><p id="cargando-txt"></p></div>
 
   <script src="config.js"></script>
-  <script src="geo.js?v=21"></script>
-  <script src="app.js?v=21"></script>
+  <script src="geo.js?v=22"></script>
+  <script src="app.js?v=22"></script>
 </body>
 </html>

@@ -116,7 +116,7 @@
     var nav = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'navegador';
     return so + ' · ' + nav;
   }
-  var APP_V = 21;
+  var APP_V = 22;
   /** Botón de pausa: almuerzo antes de las 13:00 (si está activado en Ajustes) o comida desde las 13:00. */
   function pintarPausa() {
     var bp = $('b-pausa'); if (!bp) return;
@@ -197,7 +197,7 @@
     document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('activo', b.dataset.v === vista); });
     if (vista === 'v-historial') cargarHistorial();
     if (vista === 'v-vacaciones') abrirSolTab(S.solTab || 'sol-vac');
-    if (vista === 'v-ajustes') { cargarMisNominas(); cargarMisAvisos(); }
+    if (vista === 'v-ajustes') { cargarMisNominas(); cargarMiHorario(); }
     if (vista === 'v-admin') {
       if (S.adminToken) { if ($('adm-contenido').classList.contains('hidden')) abrirAdminUI(); else abrirPanel(S.panelActual || 'p-hoy'); }
       else setTimeout(function () { $('adm-pin').focus(); }, 50);
@@ -993,20 +993,49 @@
   function leerCanalesEmpresa() {
     var r = {}; document.querySelectorAll('[data-canal]').forEach(function (x) { r[x.dataset.canal] = x.value; }); return r;
   }
-  function cargarMisAvisos() {
-    api({ action: 'misAvisos' }).then(function (r) {
-      S.canales = r.canales;
-      $('yo-misavisos').classList.remove('hidden');
-      $('ma-lista').innerHTML = (r.movil ? '' : '<p class="m">Los avisos al móvil aún no están activos en la empresa: de momento solo llegan los de email.</p>') +
-        r.tipos.map(function (t) {
-          return '<div class="canal-fila"><span>' + esc(t.nombre) + '</span><select data-mio="' + esc(t.clave) + '">' + opcionesCanal(t.mio, true, r.canales[t.empresa] || '') + '</select></div>';
-        }).join('');
-    }).catch(function () { $('yo-misavisos').classList.add('hidden'); });
+  // ================= MI HORARIO (Yo) =================
+  function cargarMiHorario() {
+    api({ action: 'miHorario' }).then(function (r) {
+      S.miH = r;
+      $('yo-horario-card').classList.remove('hidden');
+      var opts = (r.idHorario ? '' : '<option value="">— Sin horario —</option>') + r.plantillas.map(function (h) {
+        return '<option value="' + esc(h.id) + '"' + (h.id === r.idHorario ? ' selected' : '') + '>' + esc(h.nombre) + ' · ' + horasTxt(h.horas) + '</option>';
+      }).join('') + (r.puedeEditar ? '<option value="__propio"' + (r.idHorario === '__propio' ? ' selected' : '') + '>Personalizado (lo escribo yo)</option>' : '');
+      $('mh-sel').innerHTML = opts; $('mh-sel').disabled = !r.puedeEditar;
+      $('mh-ayuda').textContent = r.puedeEditar ? 'Elige el horario que haces o escríbelo tú. Se usa para avisarte de fichar a tu hora.' : 'Tu horario lo gestiona administración. Si no es correcto, pídeles el cambio.';
+      $('mh-aviso').checked = !!r.avisoHora;
+      $('mh-aviso-box').classList.toggle('hidden', !r.recordatorios);
+      $('mh-aviso-txt').textContent = 'Si no lo marcas, solo te avisamos si se te olvida (' + r.margen + ' minutos después de tu hora).';
+      pintarPropio();
+    }).catch(function () { $('yo-horario-card').classList.add('hidden'); });
   }
-  $('ma-guardar').addEventListener('click', function () {
-    var av = {}; document.querySelectorAll('[data-mio]').forEach(function (x) { if (x.value) av[x.dataset.mio] = x.value; });
+  function pintarPropio() {
+    var r = S.miH, propio = $('mh-sel').value === '__propio';
+    var base = r.propio || r.plantillas.filter(function (h) { return h.id === r.idHorario; })[0] || { dias: ['08:00-14:00 15:00-17:30', '08:00-14:00 15:00-17:30', '08:00-14:00 15:00-17:30', '08:00-14:00 15:00-17:30', '08:00-14:00', '', ''] };
+    $('mh-propio').classList.toggle('hidden', !propio);
+    if (propio && !$('mh-propio').dataset.listo) {
+      $('mh-propio').innerHTML = '<p class="m" style="margin-top:8px">Escribe tus tramos, p. ej. <b>08:00-14:00 15:00-17:30</b> o <b>08:00-16:00</b>. Vacío = no trabajas ese día.</p>' +
+        DIAS_H.map(function (d, i) { return '<div class="fila2" style="grid-template-columns:90px minmax(0,1fr);align-items:center;margin-top:6px"><span class="m">' + d + '</span><input id="mh-d' + i + '" value="' + esc((base.dias || [])[i] || '') + '" placeholder="libre" autocomplete="off"></div>'; }).join('');
+      $('mh-propio').dataset.listo = '1';
+      for (var i = 0; i < 7; i++) $('mh-d' + i).addEventListener('input', totalMiHorario);
+    }
+    totalMiHorario();
+  }
+  function totalMiHorario() {
+    var r = S.miH, v = $('mh-sel').value, h;
+    if (v === '__propio') { var t = 0; for (var i = 0; i < 7; i++) t += minTramos(($('mh-d' + i) || {}).value || ''); h = t / 60; }
+    else { var p = r.plantillas.filter(function (x) { return x.id === v; })[0]; h = p ? p.horas : null; }
+    $('mh-total').innerHTML = h == null ? '' : 'Total: ' + horasTxt(h) + (Math.abs(h - r.horasContrato) > 0.01 ? ' · <span class="inc">tu contrato es de ' + String(r.horasContrato).replace('.', ',') + ' h</span>' : '');
+  }
+  $('mh-sel').addEventListener('change', pintarPropio);
+  $('mh-guardar').addEventListener('click', function () {
+    var p = { action: 'guardarMiHorario', avisoHora: $('mh-aviso').checked };
+    if (S.miH.puedeEditar) {
+      p.idHorario = $('mh-sel').value;
+      if (p.idHorario === '__propio') { p.dias = []; for (var i = 0; i < 7; i++) p.dias.push($('mh-d' + i).value.trim()); }
+    }
     cargando(true);
-    api({ action: 'guardarMisAvisos', avisos: av }).then(function (r) { toast(r.mensaje); }).catch(function (e) { toast(e.message); }).finally(function () { cargando(false); });
+    api(p).then(function (r) { toast(r.mensaje); cargarMiHorario(); }).catch(function (e) { toast(e.message, 7000); }).finally(function () { cargando(false); });
   });
 
   // ================= MI CALENDARIO (Vacaciones) =================
@@ -1144,9 +1173,9 @@
       var hs = S.horarios || [];
       $('m-horario').innerHTML = '<option value="">— Sin horario (avisos a las horas generales) —</option>' + hs.map(function (h) {
         return '<option value="' + esc(h.id) + '"' + (h.id === u.idHorario ? ' selected' : '') + '>' + esc(h.nombre) + ' · ' + horasTxt(h.horas) + '</option>';
-      }).join('');
+      }).join('') + (u.horarioPropio ? '<option value="__propio" selected>Su horario propio · ' + horasTxt(u.horarioPropio.horas) + '</option>' : '');
       var info = function () {
-        var h = hs.filter(function (x) { return x.id === $('m-horario').value; })[0], j = Number($('m-jornada').value) || 40;
+        var h = $('m-horario').value === '__propio' ? u.horarioPropio : hs.filter(function (x) { return x.id === $('m-horario').value; })[0], j = Number($('m-jornada').value) || 40;
         $('m-horario-info').innerHTML = !h ? (hs.length ? '' : 'Crea los horarios en Ajustes › Horarios.') :
           (Math.abs(h.horas - j) > 0.01 ? '<span class="inc">Ojo: el horario suma ' + horasTxt(h.horas) + ' y su contrato es de ' + String(j).replace('.', ',') + ' h.</span>' : 'Coincide con su contrato.');
       };
@@ -1463,7 +1492,7 @@
       var at = r.config.AVISO_TIPOS || {};
       $('s-av-ent').checked = at.entrada !== false; $('s-av-ic').checked = at.inicioComida !== false; $('s-av-fc').checked = at.finComida !== false; $('s-av-sal').checked = at.salida !== false;
       $('s-mod-mod').checked = r.config.MODALIDADES_ACTIVAS !== false;
-      pintarFirebase(r.config.firebase); cargarHorarios();
+      pintarFirebase(r.config.firebase); cargarHorarios(); $('s-hz-edita').checked = r.config.HORARIO_EMPLEADO_EDITA !== false;
       $('s-vac').value = r.config.VACACIONES_DIAS == null ? 22 : r.config.VACACIONES_DIAS;
       $('s-nominas').checked = !!r.config.NOMINAS_ACTIVAS;
       S.destinos = JSON.parse(JSON.stringify(r.config.avisosDestinos || [])); S.tiposAviso = r.config.tiposAviso || {};
@@ -1586,7 +1615,7 @@
     if (emps.some(function (e) { return !e.nombre; })) return toast('Pon el nombre de todas las empresas.');
     api({ action: 'adminGuardarAjustes', empresas: emps, config: { PRECISION_MAX_M: num($('s-prec').value),
           SESION_DIAS: num($('s-sesion').value), HORAS_MAX_JORNADA_ABIERTA: num($('s-hmax').value),
-          GEOCERCA_ACTIVA: $('s-geocerca').checked, AVISOS_EMPLEADO: leerCanalesEmpresa(),
+          GEOCERCA_ACTIVA: $('s-geocerca').checked, AVISOS_EMPLEADO: leerCanalesEmpresa(), HORARIO_EMPLEADO_EDITA: $('s-hz-edita').checked,
           AVISOS_PUSH: $('s-push').checked, AVISO_MARGEN_MIN: num($('s-margen').value), MODALIDADES_ACTIVAS: $('s-mod-mod').checked,
           AVISO_TIPOS: { entrada: $('s-av-ent').checked, inicioComida: $('s-av-ic').checked, finComida: $('s-av-fc').checked, salida: $('s-av-sal').checked },
           VACACIONES_DIAS: num($('s-vac').value), NOMINAS_ACTIVAS: $('s-nominas').checked, AVISOS_DESTINOS: S.destinos || undefined,
