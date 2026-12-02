@@ -629,14 +629,20 @@
     api(payload).then(function (r) {
       cargarEmpleados(true);
       abrirModal('<h2>Accesos enviados</h2><p class="ayuda">' + esc(r.mensaje) + '</p>' +
-        (r.enviados.length ? '<ul class="lista">' + r.enviados.map(function (x) {
-          return '<li><div><div class="t">' + esc(x.nombre) + '</div><div class="m">' + esc(x.email) + '</div></div><span class="chip est-APROBADA">Enviado</span></li>'; }).join('') + '</ul>' : '') +
+        (r.enviados.length ? '<p class="m">PIN enviado a cada uno. <b>Solo se muestran ahora:</b> apúntalos o cópialos y guárdalos fuera de la app.</p><ul class="lista">' + r.enviados.map(function (x) {
+          return '<li><div><div class="t">' + esc(x.nombre) + '</div><div class="m">' + esc(x.email) + ' · enviado</div></div><b style="font-size:18px;letter-spacing:2px">' + esc(x.pin || '') + '</b></li>'; }).join('') + '</ul>' +
+          '<button class="btn sec" id="ea-copiar" style="margin-top:10px">Copiar la lista</button>' : '') +
         (r.fallidos.length ? '<h3 style="margin-top:14px">No se pudo enviar: dáselo a mano</h3><p class="m">Estos PIN solo se muestran ahora.</p><ul class="lista">' + r.fallidos.map(function (x) {
           return '<li><div><div class="t">' + esc(x.nombre) + '</div><div class="m">' + esc(x.email) + '</div></div><b style="font-size:18px;letter-spacing:2px">' + esc(x.pin) + '</b></li>'; }).join('') + '</ul>' : '') +
         '<div class="acciones"><button class="btn" id="ea-ok">Hecho</button></div>');
-      if (r.fallidos.length) S.modalFijo = true;
+      S.modalFijo = true;
+      if ($('ea-copiar')) $('ea-copiar').addEventListener('click', function () {
+        var txt = r.enviados.concat(r.fallidos).map(function (x) { return x.nombre + '\t' + x.email + '\t' + x.pin; }).join('\n');
+        (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { toast('Lista copiada. Pégala en un sitio seguro.'); })
+          .catch(function () { toast('No se pudo copiar: apúntalos a mano.'); });
+      });
       $('ea-ok').addEventListener('click', function () {
-        if (r.fallidos.length && !confirm('¿Has apuntado los PIN que no se pudieron enviar? No se volverán a mostrar.')) return;
+        if (!confirm('¿Has guardado los PIN? No se volverán a mostrar.')) return;
         S.modalFijo = false; cerrarModal();
       });
     }).catch(function (e) { toast(e.message, 7000); }).finally(function () { cargando(false); });
