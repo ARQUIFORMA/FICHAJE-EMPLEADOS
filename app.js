@@ -116,7 +116,7 @@
     var nav = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'navegador';
     return so + ' · ' + nav;
   }
-  var APP_V = 22;
+  var APP_V = 24;
   /** Botón de pausa: almuerzo antes de las 13:00 (si está activado en Ajustes) o comida desde las 13:00. */
   function pintarPausa() {
     var bp = $('b-pausa'); if (!bp) return;
@@ -526,6 +526,7 @@
     if (id === 'p-ajustes' || (id === 'p-informes' && !S.ajustes)) cargarAjustes();
     if (id === 'p-extra') cargarHorasExtraAdmin();
     if (id === 'p-corregir') { cargarCorreccionesAdmin(); cargarConfirmacionesAdmin(); }
+    if (id === 'p-stats') { if (!$('st-desde').value) rangoStats('mes'); else if (S.stats) cargarStats(); }
     if (id === 'p-incidencias') cargarIncidenciasAdmin();
     if (id === 'p-ajustes') cargarCoches();
   }
@@ -933,18 +934,25 @@
   });
 
   // ================= RELLENAR DÍAS CON EL HORARIO =================
-  $('u-rellenar').addEventListener('click', function () {
+  $('u-rellenar').addEventListener('click', function () { abrirRellenar('rellenar'); });
+  $('c-completar').addEventListener('click', function () { abrirRellenar('completar', $('c-empleado').value, $('c-desde').value, $('c-hasta').value); });
+  function abrirRellenar(modo, soloEmail, d0, d1) {
+    var completar = modo === 'completar';
     Promise.all([cargarEmpleados(), cargarHorarios()]).then(function () {
       var conH = S.empleados.filter(function (u) { return u.activo && deFiltro(u) && u.idHorario; });
       var sinH = S.empleados.filter(function (u) { return u.activo && deFiltro(u) && !u.idHorario; }).length;
       if (!conH.length) return toast('Primero asigna un horario a cada persona (en su ficha).', 6000);
       var ayer = new Date(Date.now() - 864e5).toISOString().slice(0, 10), ini = hoyISO().slice(0, 8) + '01';
-      abrirModal('<h2>Rellenar días pasados con su horario</h2>' +
-        '<p class="ayuda">Crea las horas de cada día según el horario de cada persona. No toca fines de semana libres, festivos, vacaciones, bajas ni días que ya tengan fichajes. Cada trabajador verá un aviso en la app para confirmar sus días: confirmados, salen firmados en su hoja de registro.</p>' +
-        '<div class="fila2"><div><label for="rl-desde">Desde</label><input id="rl-desde" type="date" value="' + (ini > ayer ? ayer : ini) + '"></div><div><label for="rl-hasta">Hasta (como mucho ayer)</label><input id="rl-hasta" type="date" value="' + ayer + '" max="' + ayer + '"></div></div>' +
-        '<label for="rl-motivo">Motivo (queda en el registro de correcciones)</label><input id="rl-motivo" maxlength="200" value="Días anteriores a empezar a usar la app, según su horario">' +
-        '<label>Quién</label><label class="opcion"><input type="checkbox" id="rl-todos" checked><span><b>Todos los que tienen horario (' + conH.length + ')</b></span></label>' +
-        conH.map(function (u, i) { return '<label class="opcion"><input type="checkbox" data-rl="' + i + '" checked><span>' + esc(u.nombre) + '</span></label>'; }).join('') +
+      var vD = d0 && d0 <= ayer ? d0 : (ini > ayer ? ayer : ini), vH = d1 && d1 <= ayer ? d1 : ayer;
+      abrirModal('<h2>' + (completar ? 'Completar días sin cerrar' : 'Rellenar días pasados con su horario') + '</h2>' +
+        '<p class="ayuda">' + (completar
+          ? 'Para los días que se quedaron a medias («Falta fichar salida»): añade la salida que falta (o la vuelta de comer y la salida) según el horario de cada persona. No toca los días completos ni hoy.'
+          : 'Crea las horas de cada día según el horario de cada persona. No toca fines de semana libres, festivos, vacaciones, bajas ni días que ya tengan fichajes.') +
+        ' Cada trabajador verá un aviso en la app para confirmarlo: confirmado, sale firmado en su hoja de registro.</p>' +
+        '<div class="fila2"><div><label for="rl-desde">Desde</label><input id="rl-desde" type="date" value="' + vD + '"></div><div><label for="rl-hasta">Hasta (como mucho ayer)</label><input id="rl-hasta" type="date" value="' + vH + '" max="' + ayer + '"></div></div>' +
+        '<label for="rl-motivo">Motivo (queda en el registro de correcciones)</label><input id="rl-motivo" maxlength="200" value="' + (completar ? 'Olvidó fichar; completado según su horario' : 'Días anteriores a empezar a usar la app, según su horario') + '">' +
+        '<label>Quién</label><label class="opcion"><input type="checkbox" id="rl-todos"' + (soloEmail ? '' : ' checked') + '><span><b>Todos los que tienen horario (' + conH.length + ')</b></span></label>' +
+        conH.map(function (u, i) { return '<label class="opcion"><input type="checkbox" data-rl="' + i + '"' + (!soloEmail || u.email === soloEmail ? ' checked' : '') + '><span>' + esc(u.nombre) + '</span></label>'; }).join('') +
         (sinH ? '<p class="m">' + sinH + (sinH === 1 ? ' persona no tiene' : ' personas no tienen') + ' horario y no se rellenarán.</p>' : '') +
         '<div class="acciones"><button class="btn sec" id="rl-no">Cancelar</button><button class="btn" id="rl-ok">Rellenar</button></div>');
       $('rl-todos').addEventListener('change', function () { document.querySelectorAll('[data-rl]').forEach(function (c) { c.checked = $('rl-todos').checked; }); });
@@ -954,29 +962,30 @@
         var desde = $('rl-desde').value, hasta = $('rl-hasta').value, motivo = $('rl-motivo').value.trim();
         if (!sel.length) return toast('Elige al menos una persona.');
         if (!desde || !hasta || hasta < desde) return toast('Revisa las fechas.');
-        if (!confirm('¿Rellenar del ' + fechaCorta(desde) + ' al ' + fechaCorta(hasta) + ' a ' + sel.length + (sel.length === 1 ? ' persona' : ' personas') + '?')) return;
+        if (!confirm('¿' + (completar ? 'Completar' : 'Rellenar') + ' del ' + fechaCorta(desde) + ' al ' + fechaCorta(hasta) + ' a ' + sel.length + (sel.length === 1 ? ' persona' : ' personas') + '?')) return;
         cerrarModal();
         var res = [], i = 0;
         var siguiente = function () {
           if (i >= sel.length) {
             cargando(false);
             var dias = res.reduce(function (t, x) { return t + (x.dias || 0); }, 0);
-            abrirModal('<h2>Días rellenados</h2><p class="ayuda">' + dias + ' días en total. Cada persona tiene que confirmarlos en la app; lo verás en Admin › Fichajes.</p><ul class="lista">' +
+            if (completar && $('c-empleado').value) refrescarFichajes();
+            abrirModal('<h2>' + (completar ? 'Días completados' : 'Días rellenados') + '</h2><p class="ayuda">' + dias + ' días en total. Cada persona tiene que confirmarlos en la app; lo verás en Admin › Fichajes.</p><ul class="lista">' +
               res.map(function (x) { return '<li><div><div class="t">' + esc(x.nombre) + '</div><div class="m">' + (x.error ? esc(x.error) :
-                (x.dias + ' días' + (x.saltados && (x.saltados.ausencia || x.saltados.yaFichado) ? ' · saltados: ' + (x.saltados.ausencia ? x.saltados.ausencia + ' con ausencia ' : '') + (x.saltados.yaFichado ? x.saltados.yaFichado + ' ya fichados' : '') : ''))) +
+                (x.dias + ' días' + (x.saltados && (x.saltados.ausencia || x.saltados.yaFichado || x.saltados.raros) ? ' · saltados: ' + (x.saltados.ausencia ? x.saltados.ausencia + ' con ausencia ' : '') + (x.saltados.yaFichado ? x.saltados.yaFichado + ' ya fichados ' : '') + (x.saltados.raros ? x.saltados.raros + ' para revisar a mano' : '') : ''))) +
                 '</div></div></li>'; }).join('') + '</ul><div class="acciones"><button class="btn" id="rl-fin">Hecho</button></div>');
             $('rl-fin').addEventListener('click', cerrarModal);
             return;
           }
           var u = sel[i++];
-          cargando(true, 'Rellenando ' + i + ' de ' + sel.length + '…');
-          api({ action: 'adminRellenarHorario', email: u.email, desde: desde, hasta: hasta, motivo: motivo })
+          cargando(true, (completar ? 'Completando ' : 'Rellenando ') + i + ' de ' + sel.length + '…');
+          api({ action: completar ? 'adminCompletarHorario' : 'adminRellenarHorario', email: u.email, desde: desde, hasta: hasta, motivo: motivo })
             .then(function (r) { res.push(r); }).catch(function (e) { res.push({ nombre: u.nombre, error: e.message }); }).then(siguiente);
         };
         siguiente();
       });
     });
-  });
+  }
 
 
   // ================= CANALES DE LOS AVISOS =================
@@ -1079,6 +1088,109 @@
   }
   $('mc-ant').addEventListener('click', function () { S.mcMes = moverMes(S.mcMes, -1); cargarMiCalendario(); });
   $('mc-sig').addEventListener('click', function () { S.mcMes = moverMes(S.mcMes, 1); cargarMiCalendario(); });
+
+
+  // ================= RESUMEN (estadísticas) =================
+  function hhmm(m) { if (m == null) return '—'; var neg = m < 0; m = Math.abs(Math.round(m)); return (neg ? '−' : '') + Math.floor(m / 60) + ':' + ('0' + m % 60).slice(-2); }
+  function horasN(m) { return m == null ? '—' : (Math.round(m / 6) / 10).toLocaleString('es-ES') + ' h'; }
+  function rangoStats(k) {
+    var h = new Date(), y = h.getFullYear(), mo = h.getMonth(), f = function (d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
+    var d1, d2 = f(h);
+    if (k === 'mes') d1 = f(new Date(y, mo, 1));
+    else if (k === 'pasado') { d1 = f(new Date(y, mo - 1, 1)); d2 = f(new Date(y, mo, 0)); }
+    else if (k === '3m') d1 = f(new Date(y, mo - 2, 1));
+    else d1 = y + '-01-01';
+    $('st-desde').value = d1; $('st-hasta').value = d2;
+    cargarStats();
+  }
+  $('st-atajos').querySelectorAll('[data-st]').forEach(function (b) { b.addEventListener('click', function () { rangoStats(b.dataset.st); }); });
+  $('st-ver').addEventListener('click', cargarStats);
+  function cargarStats() {
+    if (!$('st-desde').value || !$('st-hasta').value) return toast('Elige el periodo.');
+    cargando(true, 'Calculando…');
+    api({ action: 'adminEstadisticas', desde: $('st-desde').value, hasta: $('st-hasta').value, tolerancia: $('st-tol').value, empresa: S.filtro || '' })
+      .then(function (r) { S.stats = r; S.stOrden = S.stOrden || { c: 'puntualidad', asc: false }; pintarStats(); })
+      .catch(function (e) { toast(e.message, 6000); }).finally(function () { cargando(false); });
+  }
+  function barras(lista, valor, texto, opts) {
+    opts = opts || {};
+    var vals = lista.map(valor).filter(function (v) { return v != null; });
+    var max = opts.max || Math.max.apply(null, vals.concat([1])), min = opts.min != null ? opts.min : 0;
+    return '<div class="stbs">' + lista.map(function (x) {
+      var v = valor(x); if (v == null) return '';
+      var pc = Math.max(2, Math.round((v - min) * 100 / Math.max(1, max - min)));
+      return '<div class="stb"><span class="n" title="' + esc(x.nombre || x.etq || '') + '">' + esc(x.nombre || x.etq || '') + '</span><span class="t"><i class="' + (opts.clase ? opts.clase(x) : '') + '" style="width:' + pc + '%"></i></span><span class="x">' + esc(texto(x)) + '</span></div>';
+    }).join('') + '</div>';
+  }
+  function top(lista, campo, asc, n, filtro) {
+    return lista.filter(function (p) { return p[campo] != null && (!filtro || filtro(p)); }).slice().sort(function (a, b) { return asc ? a[campo] - b[campo] : b[campo] - a[campo]; }).slice(0, n || 5);
+  }
+  function tarjeta(titulo, ayuda, cuerpo) { return '<div class="card"><h2>' + titulo + '</h2>' + (ayuda ? '<p class="ayuda">' + ayuda + '</p>' : '') + cuerpo + '</div>'; }
+  function pintarStats() {
+    var r = S.stats, g = r.global, P = r.personas.filter(function (p) { return p.dias; });
+    var DIAS = { 1: 'Lunes', 2: 'Martes', 3: 'Miércoles', 4: 'Jueves', 5: 'Viernes' };
+    var kp = function (v, l) { return '<div class="kpi"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; };
+    var html = '<div class="card"><div class="kpis">' +
+      kp(g.puntualidad == null ? '—' : g.puntualidad + '%', 'Llegadas puntuales') + kp(hhmm(g.llegadaMedia), 'Hora media de llegada') +
+      kp(g.olvidos, 'Días con olvidos o corregidos') + kp(g.retrasos, 'Llegadas tarde') + kp(horasN(g.minutos), 'Horas trabajadas') +
+      kp(g.previstos ? Math.round(g.minutos * 100 / g.previstos) + '%' : '—', 'Horas hechas sobre las previstas') + kp(horasN(g.extraMin), 'Horas extra autorizadas') +
+      kp(g.salidasAntes, 'Salidas antes de hora') + kp(g.correccionesPedidas, 'Correcciones pedidas') + kp(g.conDatos + ' / ' + g.personas, 'Personas con fichajes') +
+      '</div>' + (g.sinHorario ? '<p class="m" style="margin-top:8px">' + g.sinHorario + (g.sinHorario === 1 ? ' persona no tiene' : ' personas no tienen') + ' horario: sin datos de puntualidad ni de horas previstas.</p>' : '') +
+      (g.alertas ? '<p class="inc" style="margin-top:6px">' + g.alertas + ' alertas de fichaje sospechoso en el periodo.</p>' : '') + '</div>';
+    if (!P.length) { $('st-out').innerHTML = html + '<div class="card m">No hay fichajes en ese periodo.</div>'; return; }
+    html += tarjeta('Puntualidad', '% de días que llegan a su hora (con ' + r.tolerancia + ' min de margen).',
+      barras(top(P, 'puntualidad', false, 50), function (p) { return p.puntualidad; }, function (p) { return p.puntualidad + '%'; }, { max: 100, clase: function (p) { return p.puntualidad >= 90 ? 'bien' : p.puntualidad < 70 ? 'mal' : ''; } }));
+    html += tarjeta('Hora media de llegada', 'De quien llega antes a quien llega más tarde.',
+      barras(top(P, 'llegadaMedia', true, 50), function (p) { return p.llegadaMedia; }, function (p) { return hhmm(p.llegadaMedia); },
+        { min: Math.min.apply(null, P.map(function (p) { return p.llegadaMedia || 1440; })) - 15, max: Math.max.apply(null, P.map(function (p) { return p.llegadaMedia || 0; })) + 5 }));
+    var masTarde = top(P, 'retrasoMedio', false, 5, function (p) { return p.retrasos; });
+    html += tarjeta('Quién llega más tarde', 'Retraso medio cuando llega tarde · nº de días tarde · peor día.',
+      masTarde.length ? barras(masTarde, function (p) { return p.retrasoMedio; }, function (p) { return p.retrasoMedio + ' min'; }, { clase: function () { return 'mal'; } }) +
+        '<p class="m" style="margin-top:8px">' + masTarde.map(function (p) { return esc(p.nombre) + ': ' + p.retrasos + ' días tarde, máx. ' + p.retrasoMax + ' min'; }).join(' · ') + '</p>' : '<p class="m">Nadie ha llegado tarde. 👏</p>');
+    var pun = top(P, 'puntualidad', false, 5, function (p) { return p.conPrevision >= 3; });
+    html += tarjeta('Los más puntuales', 'Mejor % de puntualidad (con al menos 3 días) · días que llegan con 10 min o más de antelación.',
+      pun.length ? barras(pun, function (p) { return p.puntualidad; }, function (p) { return p.puntualidad + '%'; }, { max: 100, clase: function () { return 'bien'; } }) +
+        '<p class="m" style="margin-top:8px">' + pun.map(function (p) { return esc(p.nombre) + ': ' + p.antesDeHora + ' días antes de hora'; }).join(' · ') + '</p>' : '<p class="m">Hacen falta más días con horario.</p>');
+    var olv = top(P, 'olvidos', false, 8, function (p) { return p.olvidos; });
+    html += tarjeta('A quién se le olvida más fichar', 'Días que quedaron sin cerrar o que hubo que corregir.',
+      olv.length ? barras(olv, function (p) { return p.olvidos; }, function (p) { return p.olvidos + (p.olvidos === 1 ? ' día' : ' días'); }, { clase: function () { return 'mal'; } }) : '<p class="m">Nadie se ha olvidado de fichar. 👏</p>');
+    var conP = P.filter(function (p) { return p.previstos; });
+    html += tarjeta('Horas hechas frente a las previstas', 'Según su horario, sin contar festivos ni ausencias. En verde, las cumple o las supera.',
+      conP.length ? barras(conP.slice().sort(function (a, b) { return b.minutos / b.previstos - a.minutos / a.previstos; }), function (p) { return Math.round(p.minutos * 100 / p.previstos); },
+        function (p) { return Math.round(p.minutos * 100 / p.previstos) + '%'; }, { max: Math.max(100, Math.max.apply(null, conP.map(function (p) { return Math.round(p.minutos * 100 / p.previstos); }))), clase: function (p) { return p.minutos >= p.previstos * 0.98 ? 'bien' : p.minutos < p.previstos * 0.9 ? 'mal' : ''; } }) : '<p class="m">Nadie tiene horario asignado.</p>');
+    var he = top(P, 'extraMin', false, 8, function (p) { return p.extraMin; });
+    if (he.length) html += tarjeta('Horas extra autorizadas', '', barras(he, function (p) { return p.extraMin; }, function (p) { return horasN(p.extraMin); }));
+    var sal = top(P, 'salidasAntes', false, 5, function (p) { return p.salidasAntes; });
+    if (sal.length) html += tarjeta('Salidas antes de su hora', 'Días que fichan la salida antes de la hora de su horario.', barras(sal, function (p) { return p.salidasAntes; }, function (p) { return p.salidasAntes + (p.salidasAntes === 1 ? ' día' : ' días'); }, { clase: function () { return 'mal'; } }));
+    var com = top(P, 'comidaMedia', false, 50);
+    if (com.length) html += tarjeta('Duración media de la comida', '', barras(com, function (p) { return p.comidaMedia; }, function (p) { return p.comidaMedia + ' min'; }));
+    html += tarjeta('Puntualidad por día de la semana', '¿Qué día se llega peor?', barras(r.porDia.map(function (d) { return { etq: DIAS[d.dow], v: d.puntualidad, rm: d.retrasoMedio }; }),
+      function (x) { return x.v; }, function (x) { return x.v == null ? '—' : x.v + '%'; }, { max: 100, clase: function (x) { return x.v >= 90 ? 'bien' : x.v < 70 ? 'mal' : ''; } }));
+    var hmax = Math.max.apply(null, r.histograma.map(function (h) { return h.n; }).concat([1]));
+    html += tarjeta('A qué hora llega la gente', 'Número de llegadas en cada franja de 15 minutos.',
+      '<div style="display:flex;align-items:flex-end;gap:3px;height:120px;margin-top:8px">' + r.histograma.map(function (h) {
+        return '<div title="' + hhmm(h.min) + ' · ' + h.n + '" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%"><span style="font-size:10px">' + h.n + '</span><i style="display:block;width:100%;background:#1d5fa7;border-radius:4px 4px 0 0;height:' + Math.max(3, Math.round(h.n * 90 / hmax)) + 'px"></i></div>';
+      }).join('') + '</div><div style="display:flex;gap:3px">' + r.histograma.map(function (h) { return '<span style="flex:1;font-size:9px;text-align:center;color:#5b6b78">' + hhmm(h.min) + '</span>'; }).join('') + '</div>');
+    html += tarjeta('Evolución (últimos 6 meses)', 'Puntualidad y olvidos mes a mes.',
+      barras(r.evolucion.map(function (e) { return { etq: new Date(e.mes + '-15T12:00:00').toLocaleDateString('es-ES', { month: 'short', year: '2-digit' }) + ' · llega ' + hhmm(e.llegadaMedia), v: e.puntualidad, o: e.olvidos }; }),
+        function (x) { return x.v; }, function (x) { return x.v == null ? '—' : x.v + '% · ' + x.o + ' olv.'; }, { max: 100, clase: function (x) { return x.v >= 90 ? 'bien' : x.v < 70 ? 'mal' : ''; } }));
+    // Tabla completa ordenable
+    var cols = [['nombre', 'Persona'], ['dias', 'Días'], ['llegadaMedia', 'Llega', hhmm], ['salidaMedia', 'Sale', hhmm], ['puntualidad', 'Puntual', function (v) { return v == null ? '—' : v + '%'; }],
+      ['retrasos', 'Tarde'], ['retrasoMedio', 'Retraso', function (v) { return v ? v + "'" : '—'; }], ['olvidos', 'Olvidos'], ['correccionesPedidas', 'Corr.'], ['noConformes', 'No conf.'],
+      ['salidasAntes', 'Sale antes'], ['minutos', 'Horas', horasN], ['diferencia', 'Dif.', function (v) { return v == null ? '—' : hhmm(v); }], ['extraMin', 'Extra', horasN],
+      ['comidaMedia', 'Comida', function (v) { return v == null ? '—' : v + "'"; }], ['teletrabajo', 'Tele'], ['aus', 'Ausencias'], ['alertas', 'Alertas']];
+    var o = S.stOrden, filas = r.personas.map(function (p) { var a = p.ausencias || {}; p.aus = Object.keys(a).reduce(function (t, k) { return t + a[k]; }, 0); return p; })
+      .sort(function (a, b) { var x = a[o.c], y = b[o.c]; if (x == null) return 1; if (y == null) return -1; return (typeof x === 'string' ? x.localeCompare(y, 'es') : x - y) * (o.asc ? 1 : -1); });
+    html += tarjeta('Todas las personas', 'Pulsa una columna para ordenar. «Dif.»: horas hechas menos las previstas. «Ausencias»: vacaciones, bajas, permisos y asuntos propios.',
+      '<div class="scroll-x"><table class="tabla-st"><thead><tr>' + cols.map(function (c) { return '<th data-ord="' + c[0] + '">' + c[1] + (o.c === c[0] ? (o.asc ? ' ▲' : ' ▼') : '') + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      filas.map(function (p) {
+        return '<tr>' + cols.map(function (c) { var v = p[c[0]]; return '<td>' + esc(c[2] ? c[2](v) : (v == null ? '—' : v)) + '</td>'; }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>');
+    $('st-out').innerHTML = html;
+    $('st-out').querySelectorAll('[data-ord]').forEach(function (th) {
+      th.addEventListener('click', function () { var c = th.dataset.ord; S.stOrden = { c: c, asc: S.stOrden.c === c ? !S.stOrden.asc : c === 'nombre' }; pintarStats(); });
+    });
+  }
 
   function mostrarListaPins(r) {
     var url = location.href.split('#')[0].split('?')[0];
@@ -1251,11 +1363,41 @@
   $('c-findes').addEventListener('change', function () { if (S.fichajesDias) pintarFichajes(); });
   $('c-empleado').addEventListener('change', function () { $('c-dias').innerHTML = ''; $('c-resumen').innerHTML = ''; });
   var DOW = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  // Los cambios se pintan al momento y se guardan por detrás, uno tras otro; al terminar se sincroniza la lista sin bloquear la pantalla
+  S.colaF = Promise.resolve(); S.pendF = 0;
+  function enCola(trabajo, alFallar) {
+    S.pendF++; pintarCola();
+    S.colaF = S.colaF.then(trabajo).catch(function (e) { toast(e.message, 7000); if (alFallar) alFallar(); })
+      .then(function () { S.pendF--; pintarCola(); if (!S.pendF) { refrescarFichajes(); cargarConfirmacionesAdmin(); } });
+  }
+  function pintarCola() {
+    var el = $('c-cola'); if (!el) return;
+    el.textContent = S.pendF ? 'Guardando ' + S.pendF + (S.pendF === 1 ? ' cambio…' : ' cambios…') : '';
+    el.classList.toggle('hidden', !S.pendF);
+  }
+  function refrescarFichajes() {
+    var q = S.fichajesQ; if (!q || S.pendF) return;
+    api({ action: 'adminFichajes', email: q.email, desde: q.desde, hasta: q.hasta }).then(function (r) {
+      if (S.pendF || !S.fichajesQ || S.fichajesQ.email !== q.email) return;
+      S.fichajesDias = r.dias; S.fichajesNombre = r.nombre; pintarFichajes();
+    }).catch(function () {});
+  }
+  var tmpN = 0;
+  function diaDe(fecha) { return (S.fichajesDias || []).filter(function (d) { return d.fecha === fecha; })[0]; }
+  function anadirLocal(fecha, hora, tipo) {
+    var d = diaDe(fecha); if (!d) return;
+    var base = tipo.indexOf('ALMUERZO') >= 0 || tipo.indexOf('COMIDA') >= 0 ? (tipo.indexOf('INICIO') === 0 ? 'INICIO_PAUSA' : 'FIN_PAUSA') : tipo;
+    d.fichajes.push({ id: 'tmp' + (++tmpN), hora: hora, tipo: base, etiqueta: ETQ[tipo] || null, pendiente: true, origen: 'CORRECCION' });
+    d.fichajes.sort(function (a, b) { return a.hora < b.hora ? -1 : a.hora > b.hora ? 1 : 0; });
+  }
+  function anularLocal(f, motivo) { f.anulado = true; f.motivo = motivo; }
+  function motivoPrevio() { return S.ultimoMotivo || ''; }
   function verFichajes() {
     var email = $('c-empleado').value;
     if (!email) return toast('Elige un empleado.');
     if (!$('c-desde').value || !$('c-hasta').value) return toast('Elige el periodo.');
     cargando(true);
+    S.fichajesQ = { email: email, desde: $('c-desde').value, hasta: $('c-hasta').value };
     return api({ action: 'adminFichajes', email: email, desde: $('c-desde').value, hasta: $('c-hasta').value }).then(function (r) {
       S.fichajesDias = r.dias; S.fichajesNombre = r.nombre; pintarFichajes();
     }).catch(function (e) { toast(e.message, 6000); }).finally(function () { cargando(false); });
@@ -1265,7 +1407,11 @@
     var inc = dias.filter(function (d) { return d.incidencia; }).length;
     var conF = dias.filter(function (d) { return d.fichajes.some(function (f) { return !f.anulado; }); }).length;
     $('c-resumen').innerHTML = '<div class="aviso ' + (inc ? 'warn' : 'info') + '"><b>' + esc(S.fichajesNombre) + '</b> · ' + conF + ' días con fichajes' +
-      (inc ? ' · <b>' + inc + ' con incidencias</b> (marcadas en rojo)' : ' · sin incidencias') + '</div>';
+      (inc ? ' · <b>' + inc + ' con incidencias</b> (marcadas en rojo)' : ' · sin incidencias') +
+      '<div class="m hidden" id="c-cola" style="margin-top:4px;font-weight:600"></div>' +
+      (inc ? '<div style="margin-top:8px"><button class="btn sec peq" id="c-completar2">Completar con su horario los días sin cerrar</button></div>' : '') + '</div>';
+    pintarCola();
+    if ($('c-completar2')) $('c-completar2').addEventListener('click', function () { abrirRellenar('completar', $('c-empleado').value, $('c-desde').value, $('c-hasta').value); });
     $('c-dias').innerHTML = dias.filter(function (d) {
       return findes || d.fichajes.length || (d.dow !== 0 && d.dow !== 6);
     }).map(function (d) {
@@ -1276,10 +1422,10 @@
         (d.incidencia ? '<div class="inc" style="font-size:13px;margin-top:2px">' + esc(d.incidencia) + '</div>' : '') +
         d.fichajes.map(function (f) {
           return '<div class="fj' + (f.anulado ? ' anulado' : '') + '"' + (f.motivo ? ' title="' + esc(f.motivo) + '"' : '') + '><div><b>' + esc(f.hora) + '</b> ' + esc(etq(f)) +
-            (f.origen === 'CORRECCION' && !f.anulado ? ' <span class="chip">manual</span>' : '') +
+            (f.pendiente ? ' <span class="chip est-PENDIENTE">guardando…</span>' : f.origen === 'CORRECCION' && !f.anulado ? ' <span class="chip">manual</span>' : '') +
             (f.anulado ? ' <span class="chip">anulado</span>' : '') +
             (f.motivo ? '<div class="m" style="text-decoration:none">' + esc(f.motivo) + '</div>' : '') + '</div>' +
-            (f.anulado ? '' : '<div class="bts"><button data-ed="' + esc(f.id) + '">Editar</button><button class="x" data-an="' + esc(f.id) + '">Anular</button></div>') + '</div>';
+            (f.anulado || f.pendiente ? '' : '<div class="bts"><button data-ed="' + esc(f.id) + '">Editar</button><button class="x" data-an="' + esc(f.id) + '">Anular</button></div>') + '</div>';
         }).join('') +
         '<div class="mini"><button data-add="' + esc(d.fecha) + '">+ Añadir fichaje</button>' +
         (vacio && !d.ausencia ? '<button data-jornada="' + esc(d.fecha) + '">+ Jornada completa</button>' : '') + '</div></div>';
@@ -1301,7 +1447,7 @@
       (f ? '<br>Original: ' + esc(etq(f)) + ' a las ' + esc(f.hora) + '. Quedará guardado como anulado y sustituido.' : '') + '</p>' +
       '<div class="fila2"><div><label for="mf-hora">Hora</label><input id="mf-hora" type="time" value="' + esc(f ? f.hora : '') + '"></div>' +
       '<div><label for="mf-tipo">Tipo</label><select id="mf-tipo">' + opcionesTipo(f ? tipoConNombre(f) : 'SALIDA') + '</select></div></div>' +
-      '<label for="mf-motivo">Motivo (obligatorio)</label><textarea id="mf-motivo" placeholder="Ej.: olvidó fichar la salida; confirmado por el empleado."></textarea>' +
+      '<label for="mf-motivo">Motivo (obligatorio)</label><textarea id="mf-motivo" placeholder="Ej.: olvidó fichar la salida; confirmado por el empleado.">' + esc(motivoPrevio()) + '</textarea>' +
       '<div class="acciones"><button class="btn sec" id="mf-no">Cancelar</button><button class="btn" id="mf-ok">Guardar</button></div>');
     $('mf-no').addEventListener('click', cerrarModal);
     $('mf-ok').addEventListener('click', function () {
@@ -1309,25 +1455,29 @@
       if (!hora) return toast('Pon la hora.');
       var malTipo = validarTipoHora($('mf-tipo').value, hora); if (malTipo) return toast(malTipo, 6000);
       if (motivo.length < 5) return toast('Escribe el motivo.');
-      cargando(true);
-      var p = f ? api({ action: 'adminModificarFichaje', id: f.id, hora: hora, tipo: $('mf-tipo').value, motivo: motivo })
-                : api({ action: 'adminCorreccion', email: $('c-empleado').value, fecha: fecha, hora: hora, tipo: $('mf-tipo').value, motivo: motivo });
-      p.then(function (r) { cerrarModal(); toast(r.mensaje + ' El trabajador lo confirmará desde la app.', 6000); cargarConfirmacionesAdmin(); return verFichajes(); })
-        .catch(function (e) { toast(e.message, 6000); }).finally(function () { cargando(false); });
+      S.ultimoMotivo = motivo;
+      var tipo = $('mf-tipo').value, email = $('c-empleado').value;
+      if (f) anularLocal(f, motivo);
+      anadirLocal(fecha, hora, tipo);
+      cerrarModal(); pintarFichajes();
+      enCola(function () {
+        return f ? api({ action: 'adminModificarFichaje', id: f.id, hora: hora, tipo: tipo, motivo: motivo })
+                 : api({ action: 'adminCorreccion', email: email, fecha: fecha, hora: hora, tipo: tipo, motivo: motivo });
+      }, refrescarFichajes);
     });
   }
   function modalAnular(fecha, f) {
     abrirModal('<h2>Anular fichaje</h2><p class="ayuda">' + esc(S.fichajesNombre) + ' · ' + esc(fechaCorta(fecha)) + ' · <b>' + esc(etq(f)) + ' ' + esc(f.hora) +
       '</b><br>Deja de contar en las horas y en los Excel, pero queda guardado (anulado) con tu nombre y el motivo.</p>' +
-      '<label for="ma-motivo">Motivo (obligatorio)</label><textarea id="ma-motivo" placeholder="Ej.: fichaje duplicado por error."></textarea>' +
+      '<label for="ma-motivo">Motivo (obligatorio)</label><textarea id="ma-motivo" placeholder="Ej.: fichaje duplicado por error.">' + esc(motivoPrevio()) + '</textarea>' +
       '<div class="acciones"><button class="btn sec" id="ma-no">Cancelar</button><button class="btn peligro" id="ma-ok">Anular</button></div>');
     $('ma-no').addEventListener('click', cerrarModal);
     $('ma-ok').addEventListener('click', function () {
       var motivo = $('ma-motivo').value.trim();
       if (motivo.length < 5) return toast('Escribe el motivo.');
-      cargando(true);
-      api({ action: 'adminAnularFichaje', id: f.id, motivo: motivo }).then(function (r) { cerrarModal(); toast(r.mensaje); return verFichajes(); })
-        .catch(function (e) { toast(e.message, 6000); }).finally(function () { cargando(false); });
+      S.ultimoMotivo = motivo;
+      anularLocal(f, motivo); cerrarModal(); pintarFichajes();
+      enCola(function () { return api({ action: 'adminAnularFichaje', id: f.id, motivo: motivo }); }, refrescarFichajes);
     });
   }
   /** Rellena un día olvidado entero con el horario habitual (editable antes de guardar). */
@@ -1340,7 +1490,7 @@
       filas.map(function (x, i) {
         return '<div class="fila2"><div><select class="mj-tipo">' + opcionesTipo(x[0]) + '</select></div><div><input class="mj-hora" type="time" value="' + x[1] + '"></div></div>' + '<div style="height:8px"></div>';
       }).join('') +
-      '<label for="mj-motivo">Motivo (obligatorio)</label><textarea id="mj-motivo" placeholder="Ej.: no fichó en todo el día; confirmado por el empleado."></textarea>' +
+      '<label for="mj-motivo">Motivo (obligatorio)</label><textarea id="mj-motivo" placeholder="Ej.: no fichó en todo el día; confirmado por el empleado.">' + esc(motivoPrevio()) + '</textarea>' +
       '<div class="acciones"><button class="btn sec" id="mj-no">Cancelar</button><button class="btn" id="mj-ok">Guardar</button></div>');
     $('mj-no').addEventListener('click', cerrarModal);
     $('mj-ok').addEventListener('click', function () {
@@ -1351,12 +1501,13 @@
       for (var i = 0; i < tipos.length; i++) if (horas[i].value) lista.push({ tipo: tipos[i].value, hora: horas[i].value });
       lista.sort(function (a, b) { return a.hora < b.hora ? -1 : 1; });
       for (var k = 0; k < lista.length; k++) { var mt = validarTipoHora(lista[k].tipo, lista[k].hora); if (mt) return toast(mt, 6000); }
-      cargando(true, 'Guardando…');
+      S.ultimoMotivo = motivo;
       var email = $('c-empleado').value;
-      lista.reduce(function (p, x) {
-        return p.then(function () { return api({ action: 'adminCorreccion', email: email, fecha: fecha, hora: x.hora, tipo: x.tipo, motivo: motivo }); });
-      }, Promise.resolve()).then(function () { cerrarModal(); toast('Jornada registrada. El trabajador la confirmará desde la app.', 6000); cargarConfirmacionesAdmin(); return verFichajes(); })
-        .catch(function (e) { toast(e.message, 6000); verFichajes(); }).finally(function () { cargando(false); });
+      lista.forEach(function (x) { anadirLocal(fecha, x.hora, x.tipo); });
+      cerrarModal(); pintarFichajes();
+      lista.forEach(function (x) {
+        enCola(function () { return api({ action: 'adminCorreccion', email: email, fecha: fecha, hora: x.hora, tipo: x.tipo, motivo: motivo }); }, refrescarFichajes);
+      });
     });
   }
 
