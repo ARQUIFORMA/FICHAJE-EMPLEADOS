@@ -1,7 +1,7 @@
 /* Service worker: la "carcasa" de la app se sirve al instante desde la caché y se actualiza por detrás.
    Las llamadas a la API NUNCA se cachean: un fichaje siempre va al servidor en el momento. */
-var VERSION = 'fichaje-app-24';
-var CARCASA = ['./', './index.html', './app.js?v=24', './geo.js?v=24', './config.js', './manifest.webmanifest',
+var VERSION = 'fichaje-app-25';
+var CARCASA = ['./', './index.html', './app.js?v=25', './geo.js?v=25', './config.js', './manifest.webmanifest',
                './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
@@ -10,7 +10,7 @@ self.addEventListener('install', function (e) {
 
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (ks) {
-    return Promise.all(ks.filter(function (k) { return k !== VERSION; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(ks.filter(function (k) { return k !== VERSION && k !== 'fichaje-numero'; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
 
@@ -35,11 +35,27 @@ self.addEventListener('push', function (e) {
   var j = {};
   try { j = e.data ? e.data.json() : {}; } catch (x) { j = { data: { cuerpo: e.data ? e.data.text() : '' } }; }
   var d = j.data || (j.notification ? { titulo: j.notification.title, cuerpo: j.notification.body } : j);
-  e.waitUntil(self.registration.showNotification(d.titulo || 'Fichaje', {
-    body: d.cuerpo || '', icon: './icon-192.png', badge: './icon-192.png', tag: d.etiqueta || 'fichaje', renotify: true,
-    data: { url: d.url || './' }
-  }));
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(d.titulo || 'Fichaje', {
+      body: d.cuerpo || '', icon: './icon-192.png', badge: './icon-192.png', tag: d.etiqueta || 'fichaje', renotify: true,
+      data: { url: d.url || './' }
+    }),
+    ponerNumero(d.numero)
+  ]));
 });
+
+/* Número en el icono de la app (ordenador y iPhone/iPad con la app instalada; en Android lo pone el propio sistema con las notificaciones).
+   Si el servidor manda el total, se usa ese; si no, se suma uno al que había. La app lo corrige al abrirse. */
+var CLAVE_NUM = './__numero-icono';
+function ponerNumero(n) {
+  if (!self.navigator || !self.navigator.setAppBadge) return Promise.resolve();
+  return caches.open('fichaje-numero').then(function (c) {
+    return c.match(CLAVE_NUM).then(function (r) { return r ? r.text() : '0'; }).then(function (prev) {
+      var v = (n !== undefined && n !== '' && !isNaN(Number(n))) ? Number(n) : (Number(prev) || 0) + 1;
+      return c.put(CLAVE_NUM, new Response(String(v))).then(function () { return v > 0 ? self.navigator.setAppBadge(v) : self.navigator.clearAppBadge(); });
+    });
+  }).catch(function () {});
+}
 
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();

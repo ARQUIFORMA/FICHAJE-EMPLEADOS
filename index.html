@@ -164,6 +164,11 @@
     .dest .tipos { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; font-size: 13px; }
     .dest .tipos label { display: flex; align-items: center; gap: 5px; margin: 0; font-weight: 500; color: var(--ink); }
     .dest .tipos input { width: 18px; height: 18px; }
+    .dest table.canal { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+    .dest table.canal th { font-weight: 600; color: var(--muted, #667); text-align: center; padding: 2px 4px; }
+    .dest table.canal th:first-child, .dest table.canal td:first-child { text-align: left; }
+    .dest table.canal td { padding: 5px 4px; border-top: 1px solid var(--line); text-align: center; }
+    .dest table.canal input { width: 20px; height: 20px; }
     .bloqueo { position: fixed; inset: 0; z-index: 60; background: var(--bg, #f3f5f8); display: flex; align-items: center; padding: 20px; overflow: auto; }
     .badge { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 12px; margin-left: 4px; }
     .saldo { text-align: center; padding: 6px 0 2px; }
@@ -761,8 +766,8 @@
             <button class="btn sec" id="s-purgar">Revisar registros de más de 4 años</button>
           </div>
           <div class="card">
-            <h2>Avisos por email</h2>
-            <p class="ayuda">Elige quién recibe cada tipo de aviso. Pausa a alguien (por ejemplo, mientras haces pruebas) sin quitarlo. Recuerda pulsar «Guardar ajustes».</p>
+            <h2>Avisos de solicitudes e incidencias</h2>
+            <p class="ayuda">Elige quién recibe cada tipo de aviso y cómo: <b>✉️ email</b>, <b>📱 notificación</b> en el móvil u ordenador, o las dos. La notificación solo llega a los dispositivos donde esa persona haya pulsado «Activar avisos» en Yo. Pausa a alguien (por ejemplo, mientras haces pruebas) sin quitarlo. Recuerda pulsar «Guardar ajustes».</p>
             <div id="s-destinos"></div>
             <div class="fila2" style="margin-top:10px">
               <div><input id="s-dest-nuevo" type="email" inputmode="email" autocomplete="off" placeholder="otro@arquiforma.com" aria-label="Nuevo destinatario"></div>
@@ -937,7 +942,7 @@
   <div id="cargando" class="cargando hidden"><div class="spinner"></div><p id="cargando-txt"></p></div>
 
   <script src="config.js"></script>
-  <script src="geo.js?v=24"></script>
-  <script src="app.js?v=24"></script>
+  <script src="geo.js?v=25"></script>
+  <script src="app.js?v=25"></script>
 </body>
 </html>

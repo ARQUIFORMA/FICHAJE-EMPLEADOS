@@ -116,7 +116,7 @@
     var nav = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'navegador';
     return so + ' · ' + nav;
   }
-  var APP_V = 24;
+  var APP_V = 25;
   /** Botón de pausa: almuerzo antes de las 13:00 (si está activado en Ajustes) o comida desde las 13:00. */
   function pintarPausa() {
     var bp = $('b-pausa'); if (!bp) return;
@@ -218,6 +218,7 @@
       f.setAttribute('allow', 'camera; geolocation');
       f.src = COCHES_URL + '?embebida=1#' + (seccion || 'llaves');
       f.dataset.sesion = String(S.token || '');
+      f.addEventListener('load', function () { enviarSesionCoches(f); });
       document.body.appendChild(f);
     } else if (seccion) {
       try { f.contentWindow.location.hash = seccion; } catch (e) { f.src = COCHES_URL + '?embebida=1#' + seccion; }
@@ -225,6 +226,14 @@
     colocarCoches(f);
     f.classList.remove('hidden');
   }
+  /** Le pasa a Coches la sesión directamente (no depende del almacenamiento del navegador, que en iPhone puede ir aparte). */
+  function enviarSesionCoches(f) {
+    try { f.contentWindow.postMessage({ tipo: 'fichaje-sesion', token: S.token || '', api: CFG.API_URL }, new URL(COCHES_URL, location.href).origin); } catch (e) { /* */ }
+  }
+  window.addEventListener('message', function (e) {
+    var f = $('coches-frame');
+    if (f && e.source === f.contentWindow && e.data && e.data.tipo === 'coches-pide-sesion') enviarSesionCoches(f);
+  });
   $('h-volver').addEventListener('click', function () { mostrar('v-fichar'); });
   function colocarCoches(f) {
     var top = document.querySelector('header').offsetHeight;
@@ -248,7 +257,7 @@
     limpiarCache();
     S.provisional = false;
     S.token = null; S.adminToken = null; pararGps();
-    var cf = $('coches-frame'); if (cf) cf.remove();
+    S.nConf = 0; S.pendAdmin = 0; numeroIcono();
     var cf = $('coches-frame'); if (cf) cf.remove();
     $('nav').classList.add('hidden'); $('h-perfil').classList.add('hidden');
     $('h-titulo').textContent = 'Fichaje'; $('h-sub').textContent = CFG.EMPRESA || 'Registro de jornada';
@@ -314,6 +323,7 @@
         $('co-fecha').value = ja.fecha; itemsCorreccion([{ tipo: ja.tipo === 'INICIO_PAUSA' ? 'FIN_COMIDA' : 'SALIDA', hora: '' }]);
         if (ja.tipo !== 'INICIO_PAUSA') { var d = new Date(ja.fecha + 'T12:00:00').getDay(); $('co-items').querySelector('.co-hora').value = d === 5 ? '14:00' : '17:30'; }
       });
+      if (!provisional) { S.esSuper = !!r.superadmin; if (S.esSuper) S.pendAdmin = r.pendientesAdmin || 0; }
       pintarAvisoConfirmar(r.confirmaciones || 0, provisional);
       S.push = r.push || { activo: false }; S.horarioHoy = r.horarioHoy || '';
       $('aviso-modalidad').innerHTML = r.modalidadHoy ? '<div class="aviso info">' + (r.modalidadHoy === 'TELETRABAJO'
@@ -1675,9 +1685,13 @@
         '<div style="display:flex;gap:6px"><button class="btn sec peq" data-dpausa="' + i + '">' + (d.activo ? 'Pausar' : 'Reanudar') + '</button>' +
         '<button class="btn peligro peq" data-dquita="' + i + '" aria-label="Quitar">×</button></div></div>' +
         (d.activo ? '' : '<div class="m" style="margin-top:4px">En pausa: no recibe ningún aviso.</div>') +
-        '<div class="tipos">' + Object.keys(tipos).map(function (k) {
-          return '<label><input type="checkbox" data-dtipo="' + i + '|' + k + '"' + (d.tipos[k] !== false ? ' checked' : '') + (d.activo ? '' : ' disabled') + '>' + esc(tipos[k]) + '</label>';
-        }).join('') + '</div></div>';
+        '<table class="canal"><tr><th>Aviso</th><th title="Le llega un email">✉️ Email</th><th title="Notificación en el móvil u ordenador donde tenga la app con los avisos activados">📱 Notificación</th></tr>' +
+        Object.keys(tipos).map(function (k) {
+          var dis = d.activo ? '' : ' disabled';
+          return '<tr><td>' + esc(tipos[k]) + '</td>' +
+            '<td><input type="checkbox" aria-label="Email: ' + esc(tipos[k]) + '" data-dtipo="' + i + '|' + k + '"' + (d.tipos[k] !== false ? ' checked' : '') + dis + '></td>' +
+            '<td><input type="checkbox" aria-label="Notificación: ' + esc(tipos[k]) + '" data-dmovil="' + i + '|' + k + '"' + (!d.movil || d.movil[k] !== false ? ' checked' : '') + dis + '></td></tr>';
+        }).join('') + '</table></div>';
     }).join('') || '<p class="m">Nadie recibe avisos. Añade al menos un email.</p>';
     $('s-destinos').querySelectorAll('[data-dpausa]').forEach(function (b) {
       b.addEventListener('click', function () { var d = S.destinos[Number(b.dataset.dpausa)]; d.activo = !d.activo; pintarDestinos(); });
@@ -1688,6 +1702,9 @@
     $('s-destinos').querySelectorAll('[data-dtipo]').forEach(function (c) {
       c.addEventListener('change', function () { var p = c.dataset.dtipo.split('|'); S.destinos[Number(p[0])].tipos[p[1]] = c.checked; });
     });
+    $('s-destinos').querySelectorAll('[data-dmovil]').forEach(function (c) {
+      c.addEventListener('change', function () { var p = c.dataset.dmovil.split('|'), d = S.destinos[Number(p[0])]; d.movil = d.movil || {}; d.movil[p[1]] = c.checked; });
+    });
   }
   $('s-dest-add').addEventListener('click', function () {
     var e = $('s-dest-nuevo').value.trim().toLowerCase();
@@ -1695,7 +1712,7 @@
     S.destinos = S.destinos || [];
     if (S.destinos.some(function (d) { return d.email === e; })) return toast('Ya está en la lista.');
     var t = {}; Object.keys(S.tiposAviso || {}).forEach(function (k) { t[k] = true; });
-    S.destinos.push({ email: e, activo: true, tipos: t }); $('s-dest-nuevo').value = ''; pintarDestinos();
+    S.destinos.push({ email: e, activo: true, tipos: t, movil: JSON.parse(JSON.stringify(t)) }); $('s-dest-nuevo').value = ''; pintarDestinos();
     toast('Añadido. Pulsa «Guardar ajustes» para que cuente.');
   });
   $('s-purgar').addEventListener('click', function () {
@@ -2183,6 +2200,7 @@
   });
   // ----- Cambios hechos por administración que el trabajador tiene que confirmar -----
   function pintarAvisoConfirmar(n, provisional) {
+    if (!provisional) { S.nConf = n || 0; numeroIcono(); }
     var el = $('aviso-confirmar'); if (!el) return;
     if (provisional && !n) return;
     el.innerHTML = n ? '<div class="aviso warn"><b>Administración ha corregido ' + (n === 1 ? 'un fichaje tuyo' : n + ' fichajes tuyos') + '.</b> ' +
@@ -2348,7 +2366,7 @@
     if (!$('he-pendientes').innerHTML) $('he-pendientes').innerHTML = '<p class="m">Cargando…</p>';
     return apiCache({ action: 'adminHorasExtra' }, function (r0) {
       var r = porEmpresa(r0, ['pendientes', 'resueltas', 'totales']);
-      var bd = $('adm-badge-he'); bd.textContent = r.pendientes.length; bd.classList.toggle('hidden', !r.pendientes.length);
+      pintarBadge('adm-badge-he', r.pendientes.length);
       $('he-a-anio').textContent = r.anio;
       $('he-pendientes').innerHTML = r.pendientes.map(function (h) {
         var tras = h.llevaAutorizadas + (h.compensacion === 'DESCANSO' ? 0 : h.minutos);
@@ -2414,7 +2432,19 @@
   $('al-todas').addEventListener('click', function () {
     api({ action: 'adminRevisarAlerta', todas: true }).then(function (k) { toast(k.mensaje); cargarAlertas(); }).catch(function (e) { toast(e.message); });
   });
-  function pintarBadge(id, n) { var b = $(id); if (b) { b.textContent = n; b.classList.toggle('hidden', !n); } }
+  function pintarBadge(id, n) {
+    var b = $(id); if (b) { b.textContent = n; b.classList.toggle('hidden', !n); }
+    if (/^adm-badge/.test(id)) { // total de administración = suma de los números de las pestañas
+      var t = 0; document.querySelectorAll('[id^="adm-badge"]').forEach(function (x) { if (!x.classList.contains('hidden')) t += Number(x.textContent) || 0; });
+      S.pendAdmin = t; numeroIcono();
+    }
+  }
+  /** Número en el icono de la app: lo pendiente de administración (si eres administrador) + tus fichajes por confirmar. */
+  function numeroIcono() {
+    var n = (S.esSuper ? (S.pendAdmin || 0) : 0) + (S.nConf || 0);
+    try { caches.open('fichaje-numero').then(function (c) { c.put('./__numero-icono', new Response(String(n))); }); } catch (e) { /* */ }
+    try { if (navigator.setAppBadge) (n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(function () {}); } catch (e) { /* */ }
+  }
   function actualizarBadge(n) {
     if (n !== undefined) { S.nVac = n; return pintarBadge('adm-badge', (S.nVac || 0) + (S.nMod || 0)); }
     apiCache({ action: 'adminBadges', empresa: S.filtro }, function (r) {
